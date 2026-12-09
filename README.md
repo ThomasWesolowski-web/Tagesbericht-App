@@ -3,7 +3,10 @@
 Web-App für Tagesberichte, die auf dem Handy läuft und auch ohne Netz funktioniert.
 Berichte werden zuerst auf dem Handy gespeichert und danach in das private Repo
 [`Rapporte-`](https://github.com/ThomasWesolowski-web/Rapporte-) in den Ordner `berichte/` hochgeladen.
-Im Reiter **Stunden** trägt jeder Mitarbeiter seine täglichen Stunden ein (Arbeit, Urlaub, Krank, Feiertag, Berufsschule).
+Im Reiter **Stunden** steht seit 1.86.0 der **Tagesbericht** (ein Tag, mehrere Baustellen; je Baustelle Personal mit Zeiten,
+Arbeit, Material, Rapportstunden, Fotos). Daraus entstehen beim Speichern die Stunden jeder Person; Urlaub, Krank, Feiertag
+und Berufsschule werden weiter eigens eingetragen, Büro-Personen tragen ihre Arbeitszeit direkt ein. Der Reiter **Berichte**
+enthält nur noch Rapporte und Bedenkenanmeldungen (ältere Tagesberichte unter „Ältere Tagesberichte“).
 Pro Mitarbeiter und Monat landen `stunden/<JJJJ-MM>_<name>.md`, `.json` und `.pdf` im Repo.
 Wer die App auf mehreren Geräten nutzt (z. B. Handy und PC), sieht und bearbeitet seine Stunden auf allen;
 der Administrator kann die Stunden aller Mitarbeiter bearbeiten. Pro Eintrag gilt die neuere Änderung.
