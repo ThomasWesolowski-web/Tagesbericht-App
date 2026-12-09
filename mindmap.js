@@ -26,12 +26,13 @@ const AESTE = [
     ['Stundennachweis', 'Eine Seite pro Mitarbeiter und Monat, eine Zeile pro Tag'],
     ['Monats-PDF aller Mitarbeiter', 'Übersicht und je Person ein Nachweis', 'Admin']] },
   { n: 'Stunden', t: 'Stunden', z: [
-    ['Tagesbericht', 'Nur noch hier; mehrere Baustellen pro Tag, je Baustelle Zeiten, Arbeit, Material'],
-    ['Stunden aus dem Tagesbericht', 'Jede Person im Bericht bekommt ihre Stunden automatisch'],
+    ['Mein Tagesbericht', 'Jeder schreibt seinen eigenen; mehrere Baustellen pro Tag, je Baustelle Zeiten, Arbeit, Material'],
+    ['Stunden aus dem Tagesbericht', 'Die eigenen Stunden entstehen automatisch'],
+    ['Tagesberichte zusammengefügt', 'Ein Bericht pro Tag aus allen Mitarbeitern, zeigt wer noch fehlt', 'Admin'],
     ['Urlaub, Krank, Berufsschule', 'Weiter als eigener Eintrag'],
     ['Zusammenfassung', 'Rapportstunden je Baustelle getrennt'],
     ['Auf allen Geräten gleich', 'Abgleich nach letzter Änderung'],
-    ['Büro-Personen', 'Eintrag „Büro“ ohne Gewerk'],
+    ['Büro-Personen', 'Tragen Stunden direkt ein, zählen nicht zur Kolonne'],
     ['Namen werden erkannt', 'Auch mit vertauschtem Vor- und Nachnamen'],
     ['Alle Stunden sehen', 'Mitarbeiter sehen nur die eigenen', 'Admin']] },
   { n: 'Aufmaß', t: 'Aufmaß', z: [
@@ -65,6 +66,7 @@ const AESTE = [
   { n: 'Personal', t: 'Personal & Stammdaten', z: [
     ['Kategorien', 'Meister, Facharbeiter, Helfer, Lehrling, Büro'],
     ['Gewerk & Schultag', 'Für Zeitplan und Auslastung'],
+    ['Kolonnenführer', 'Liest alle Berichte und die zusammengefügten Tagesberichte', 'Admin'],
     ['Anlegen', 'Darf jeder'],
     ['Löschen', 'Nur Admin', 'Admin']] },
   { n: 'Abgleich', t: 'Offline & Abgleich', z: [

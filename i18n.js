@@ -55,6 +55,16 @@ const ROWS = [
   ['Stunden-Eintrag', 'Wpis godzin', 'Înregistrare ore', 'Внес на часови', 'Regjistrim orësh'],
   ['von dir', 'od ciebie', 'de la tine', 'од тебе', 'nga ti'],
   ['Ältere Tagesberichte', 'Starsze raporty dzienne', 'Rapoarte zilnice mai vechi', 'Постари дневни извештаи', 'Raporte ditore më të vjetra'],
+  // 1.87.0: eigener Tagesbericht je Person, zusammengefügter Tagesbericht
+  ['Hier steht nur dein eigener Name. Jeder schreibt seinen eigenen Tagesbericht.', 'Tutaj jest tylko twoje nazwisko. Każdy pisze własny raport dzienny.', 'Aici apare doar numele tău. Fiecare își scrie propriul raport zilnic.', 'Тука е само твоето име. Секој пишува свој дневен извештај.', 'Këtu është vetëm emri yt. Secili shkruan raportin e vet ditor.'],
+  ['Bitte zuerst unter Einstellungen deinen Namen eintragen.', 'Najpierw wpisz swoje imię i nazwisko w Ustawieniach.', 'Mai întâi introdu-ți numele în Setări.', 'Прво внеси го твоето име во Поставки.', 'Fillimisht shkruaj emrin tënd te Cilësimet.'],
+  ['Ein Tagesbericht pro Tag, zusammengefügt aus den Berichten aller Mitarbeiter (ohne Büro).', 'Jeden raport dzienny na dzień, połączony z raportów wszystkich pracowników (bez biura).', 'Un raport zilnic pe zi, combinat din rapoartele tuturor angajaților (fără birou).', 'Еден дневен извештај по ден, споен од извештаите на сите вработени (без канцеларија).', 'Një raport ditor për çdo ditë, i bashkuar nga raportet e të gjithë punonjësve (pa zyrën).'],
+  ['Zusammengefügt', 'Połączony', 'Combinat', 'Споено', 'I bashkuar'],
+  ['Wartet', 'Czeka', 'În așteptare', 'Чека', 'Në pritje'],
+  ['Unvollständig', 'Niekompletny', 'Incomplet', 'Нецелосно', 'I paplotë'],
+  ['Was wurde gemacht?', 'Co zostało zrobione?', 'Ce s-a făcut?', 'Што е направено?', 'Çfarë u bë?'],
+  ['Tagesbericht als PDF', 'Raport dzienny jako PDF', 'Raport zilnic ca PDF', 'Дневен извештај како PDF', 'Raporti ditor si PDF'],
+  ['Für diesen Monat gibt es noch keinen Tagesbericht. Tippe oben rechts in „Berichte“ auf Abgleichen, um die Berichte der Kollegen zu holen.', 'W tym miesiącu nie ma jeszcze raportu dziennego. W „Raportach” stuknij u góry po prawej synchronizację, aby pobrać raporty kolegów.', 'Pentru această lună nu există încă niciun raport zilnic. În „Rapoarte”, apasă sus în dreapta pe sincronizare pentru a aduce rapoartele colegilor.', 'За овој месец сè уште нема дневен извештај. Во „Извештаи“ притисни горе десно на синхронизација за да ги преземеш извештаите на колегите.', 'Për këtë muaj ende nuk ka raport ditor. Te „Raportet“ shtyp lart djathtas sinkronizimin për të marrë raportet e kolegëve.'],
   ['davon Rapport aus Tagesberichten', 'w tym raport z raportów dziennych', 'din care raport din rapoarte zilnice', 'од тоа рапорт од дневните извештаи', 'prej tyre raport nga raportet ditore'],
   // Speichern am PC (Ablage-Ordner)
   ['Ablage-Ordner am PC', 'Folder zapisu na komputerze', 'Dosar de salvare pe PC', 'Папка за зачувување на компјутерот', 'Dosja e ruajtjes në kompjuter'],
@@ -965,6 +975,12 @@ function muster(s) {
   if ((m = /^Ältere Tagesberichte \((\d+)\)$/.exec(s))) return `${dict.get('Ältere Tagesberichte')} (${m[1]})`;
   if ((m = /^(\d+) Baustellen$/.exec(s))) return `${m[1]} ${{ pl: 'budowy', ro: 'șantiere', mk: 'градилишта', sq: 'kantiere' }[lang]}`;
   if ((m = /^davon (.+) Rapport$/.exec(s))) return `${{ pl: 'w tym', ro: 'din care', mk: 'од тоа', sq: 'prej tyre' }[lang]} ${m[1]} ${{ pl: 'raport', ro: 'raport', mk: 'рапорт', sq: 'raport' }[lang]}`;
+  if ((m = /^Tagesbericht (Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag)$/.exec(s))) return `${dict.get('Tagesbericht')} ${WOCHENTAGE[lang][WOCHENTAGE.de.indexOf(m[1])]}`;
+  if ((m = /^(\d+) von (\d+) Berichten da(?: · fehlt noch: |\. Fehlt noch: )(.+?)\.?$/.exec(s))) return `${m[1]} ${{ pl: 'z', ro: 'din', mk: 'од', sq: 'nga' }[lang]} ${m[2]} · ${{ pl: 'brakuje jeszcze', ro: 'lipsește încă', mk: 'уште недостасува', sq: 'mungon ende' }[lang]}: ${m[3]}`;
+  if ((m = /^Alle haben ihren Bericht geschrieben: (.+)\.$/.exec(s))) return `${{ pl: 'Wszyscy napisali swój raport', ro: 'Toți și-au scris raportul', mk: 'Сите го напишаа својот извештај', sq: 'Të gjithë e kanë shkruar raportin' }[lang]}: ${m[1]}.`;
+  if ((m = /^(\d+) (Person|Personen)$/.exec(s))) return `${m[1]} ${{ pl: ['osoba', 'osoby'], ro: ['persoană', 'persoane'], mk: ['лице', 'лица'], sq: ['person', 'persona'] }[lang][m[1] === '1' ? 0 : 1]}`;
+  if ((m = /^(\d+) (Tag|Tage)$/.exec(s))) return `${m[1]} ${{ pl: ['dzień', 'dni'], ro: ['zi', 'zile'], mk: ['ден', 'дена'], sq: ['ditë', 'ditë'] }[lang][m[1] === '1' ? 0 : 1]}`;
+  if ((m = /^Bericht von (.+)\. Du kannst ihn lesen, aber nicht ändern\.$/.exec(s))) return { pl: `Raport od ${m[1]}. Możesz go czytać, ale nie zmieniać.`, ro: `Raport de la ${m[1]}. Îl poți citi, dar nu îl poți modifica.`, mk: `Извештај од ${m[1]}. Можеш да го читаш, но не и да го менуваш.`, sq: `Raport nga ${m[1]}. Mund ta lexosh, por jo ta ndryshosh.` }[lang];
   if ((m = /^von (.+)$/.exec(s))) return `${WORT.von[lang]} ${m[1]}`;
   return null;
 }

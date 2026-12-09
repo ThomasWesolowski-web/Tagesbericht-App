@@ -23,6 +23,7 @@ import { planReportId, planTauglich, istPdf, pdfSeiten, pdfDokument, planQuelle,
 import { openFotoAufmass, neuesFotoAufmass, alsPositionen, kurzfassung } from './fotoaufmass.js';
 import { raumKurz } from './raumgeometrie.js';
 import { wetterHolen } from './wetter.js';
+import { zusammenfuegen, erwartetePersonen, tagStatus, gleicherName } from './kolonne.js';
 import { ablageMoeglich, ablageOrdner, ablageWaehlen, inAblageSpeichern, sichererName } from './ablage.js';
 import { istAbgerechnet, abgerechnetSetzen, abrechnungLokal } from './abrechnung.js';
 import { GEGEN, ANLAESSE, ANREDE, bedenkenFehlt, fristVorschlag, textDazu, textWeg } from './bedenken.js';
@@ -36,7 +37,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.86.0';
+const APP_VERSION = '1.87.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -202,7 +203,7 @@ async function route() {
   $$('.tabbar a[data-tab]').forEach((a) => a.classList.toggle('active',
     (a.dataset.tab === 'list' && hash === '#/')
     || (a.dataset.tab === 'sites' && (hash.startsWith('#/baustelle') || hash.startsWith('#/zeitplan')))
-    || (a.dataset.tab === 'hours' && (hash === '#/stunden' || hash === '#/urlaub' || hash.startsWith('#/tag/')))
+    || (a.dataset.tab === 'hours' && (hash === '#/stunden' || hash === '#/urlaub' || hash === '#/tagesberichte' || hash.startsWith('#/tag/') || hash.startsWith('#/kolonne/')))
     || (a.dataset.tab === 'aufmass' && hash.startsWith('#/aufmass'))
     || (a.dataset.tab === 'settings' && (hash === '#/einstellungen' || hash === '#/personal' || hash === '#/handbuch' || hash === '#/mindmap'))));
   leisteFormen();
@@ -219,10 +220,10 @@ async function route() {
     const r = { ...newReport(), art: 'tagesbericht', stundenAusBericht: true, ...(neuTb[1] ? { datum: neuTb[1] } : {}) };
     // weitere Baustelle am selben Tag: Wetter und Personal vom Tag übernehmen, Zeiten neu eintragen
     const tag = neuTb[1] ? (await tagBerichte(neuTb[1]))[0] : null;
-    if (tag) {
-      Object.assign(r, { wetter: [...(tag.wetter || [])], temperatur: tag.temperatur || '', wetterAuto: tag.wetterAuto || null });
-      r.mitarbeiter = crewOf(tag).map((e) => ({ personId: e.personId || null, name: e.name, kategorie: e.kategorie, funktion: e.funktion || '', beginn: '', ende: '', pause: '' }));
-    }
+    // Seit 1.87.0 schreibt jeder seinen eigenen Tagesbericht: Personal ist nur das angemeldete Konto
+    const ich = await ichAlsPerson();
+    if (ich) r.mitarbeiter = [{ ...ich, beginn: tag ? '' : '07:00', ende: tag ? '' : '16:00', pause: '' }];
+    if (tag) Object.assign(r, { wetter: [...(tag.wetter || [])], temperatur: tag.temperatur || '', wetterAuto: tag.wetterAuto || null });
     drafts.set(r.id, r);
     location.replace(`#/bericht/${r.id}`);
     return;
@@ -234,6 +235,7 @@ async function route() {
     return;
   }
   seitenMerken(hash);
+  kolonnenSicht = isAdmin() || await istKolonnenfuehrer();
   await seiteZeigen(hash);
   zurueckKnopf(hash);
 }
@@ -251,6 +253,9 @@ function seiteZeigen(hash) {
   const tag = /^#\/tag\/(\d{4}-\d{2}-\d{2})(?:\/(.+))?$/.exec(hash);
   if (tag) return renderTag(tag[1], tag[2] ? decodeURIComponent(tag[2]) : null);
   if (hash === '#/urlaub') return renderUrlaub();
+  if (hash === '#/tagesberichte') return renderKolonne();
+  const kol = /^#\/kolonne\/(\d{4}-\d{2}-\d{2})$/.exec(hash);
+  if (kol) return renderKolonnenTag(kol[1]);
   if (hash === '#/personal') return renderPeople();
   if (hash === '#/einstellungen') return renderSettings();
   if (hash === '#/handbuch') return renderHandbuch();
@@ -620,6 +625,13 @@ async function renderEditor(id) {
       <button class="btn primary" id="save-btn">Speichern</button>
     </div></div>`;
 
+  if (report.fremd && !isAdmin() && !isDraft) {
+    $('.savebar', view).hidden = true;
+    $('#delete-btn', view)?.remove();
+    $('#form', view).insertAdjacentHTML('afterbegin', `<div class="banner">${ICON.info}<div>Bericht von ${esc(report.erstelltVon || 'jemand anderem')}. Du kannst ihn lesen, aber nicht ändern.</div></div>`);
+    $$('#form > section', view).forEach((sec) => { if (!sec.querySelector('#thumbs')) sec.inert = true; });
+    $$('#form .attach-actions', view).forEach((el) => { el.hidden = true; });
+  }
   let unsaved = false;
   const pendingAdds = new Set(); // neu angehängte Dateien, die bei „Abbrechen“ wieder weg müssen
   const pendingRemovals = new Set(); // entfernte Dateien, die erst beim Speichern gelöscht werden
@@ -1046,6 +1058,8 @@ async function renderEditor(id) {
   const bedenkenVorbelegen = bedenkenBinden(report, { changed });
   showRapport();
 
+  // Eigener Tagesbericht (ab 1.86.0 angelegt): nur das angemeldete Konto, kein weiteres Personal
+  const nurIch = istTb(report) && report.stundenAusBericht;
   const drawCrew = () => {
     const crew = report.mitarbeiter;
     $('#crew').innerHTML = crew.map((e, i) => `
@@ -1054,7 +1068,7 @@ async function renderEditor(id) {
           <div class="avatar">${esc((e.name || '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</div>
           <span><b>${esc(e.name)}</b><small>${esc(kategorieOf(e))}</small></span>
           <b class="crew-hours">${formatHours(entryHours(e))}</b>
-          <button type="button" class="icon-btn crew-remove" aria-label="${esc(e.name)} entfernen">${ICON.x}</button>
+          ${nurIch && crew.length === 1 ? '' : `<button type="button" class="icon-btn crew-remove" aria-label="${esc(e.name)} entfernen">${ICON.x}</button>`}
         </div>
         <div class="row three">
           <div class="field"><span>Beginn</span>${zeitWahlHtml('', e.beginn, 'beginn')}</div>
@@ -1063,7 +1077,8 @@ async function renderEditor(id) {
         </div>
       </div>`).join('') + (crew.length > 1
       ? '<button type="button" class="link-btn" id="crew-same">Zeiten der ersten Person für alle übernehmen</button>' : '')
-      + (crew.length ? '' : '<p class="hint" style="margin:0 0 12px">Noch kein Personal ausgewählt.</p>');
+      + (nurIch && !report.fremd ? `<p class="hint" style="margin:6px 2px 12px">${crew.length ? 'Hier steht nur dein eigener Name. Jeder schreibt seinen eigenen Tagesbericht.' : 'Bitte zuerst unter Einstellungen deinen Namen eintragen.'}</p>`
+        : crew.length || nurIch ? '' : '<p class="hint" style="margin:0 0 12px">Noch kein Personal ausgewählt.</p>');
     $$('#crew .crew').forEach((el) => {
       const e = crew[Number(el.dataset.i)];
       $$('.zeitwahl', el).forEach((box) => zeitWahlBinden(box, (v) => { e[box.dataset.k] = v; changed(); }));
@@ -1071,7 +1086,8 @@ async function renderEditor(id) {
         e.pause = ev.target.value === '' ? '' : Number(ev.target.value);
         changed();
       };
-      $('.crew-remove', el).onclick = () => {
+      const weg = $('.crew-remove', el);
+      if (weg) weg.onclick = () => {
         crew.splice(Number(el.dataset.i), 1);
         drawCrew();
         changed();
@@ -1087,6 +1103,7 @@ async function renderEditor(id) {
       changed();
     };
   };
+  $('#add-crew').hidden = nurIch;
   $('#add-crew').onclick = () => openPeoplePicker(report.mitarbeiter.map((e) => e.personId), (people) => {
     // Neue Personen übernehmen die Zeiten der ersten Person im Bericht, sonst 7:00 bis 16:00
     const first = report.mitarbeiter[0];
@@ -3423,6 +3440,8 @@ function personFields(p) {
       <input type="hidden" name="gewerk" value="${esc(gewerk)}">
       <div class="chips wahl-chips">${['', ...GEWERKE].map((g) => `<button type="button" class="chip" data-wert="${g}" aria-pressed="${gewerk === g}">${g || 'Ohne'}</button>`).join('')}</div>
     </div>
+    ${isAdmin() ? `<div class="toggle"><span><b>Kolonnenführer</b><small>Darf alle Berichte und die zusammengefügten Tagesberichte lesen</small></span>
+      <label class="switch"><input type="checkbox" class="p-kf" ${p.kolonnenfuehrer ? 'checked' : ''}><i></i></label></div>` : ''}
     <div class="field schultag-feld" ${kategorieOf(p) === 'Lehrling' ? '' : 'hidden'}><span>Berufsschultag</span>
       <input type="hidden" name="schultag" value="${esc(String(schultag))}">
       <div class="chips wahl-chips">${['', 0, 1, 2, 3, 4].map((t) => `<button type="button" class="chip" data-wert="${t}" aria-pressed="${String(schultag) === String(t)}">${t === '' ? 'Keiner' : TAGE_KURZ[t]}</button>`).join('')}</div>
@@ -3664,6 +3683,8 @@ async function openPeoplePicker(takenIds, onDone) {
   $('#person-cancel', sheet).onclick = resetForm;
   $('#person-save', sheet).onclick = async () => {
     const person = readSiteFields($('#person-form', sheet), mitPlanFeldern(newPerson()));
+    const kf = $('#person-form .p-kf', sheet);
+    if (kf?.checked) person.kolonnenfuehrer = true;
     if (!person.name) {
       toast('Bitte einen Namen eingeben.');
       return;
@@ -3751,6 +3772,8 @@ async function renderPeople() {
     $('#pf-save', sheet).onclick = async () => {
       readSiteFields($('#pf', sheet), mitPlanFeldern(person));
       if (person.kategorie !== 'Lehrling') person.schultag = '';
+      const kf = $('#pf .p-kf', sheet);
+      if (kf) person.kolonnenfuehrer = kf.checked;
       if (!person.name) {
         toast('Bitte einen Namen eingeben.');
         return;
@@ -4290,6 +4313,199 @@ async function renderTag(datum, autor) {
   };
 }
 
+// ---------- Eigenes Konto, Kolonnenführer, zusammengefügter Tagesbericht (ab 1.87.0) ----------
+let kolonnenSicht = false; // Admin oder Kolonnenführer: sieht den Reiter „Tagesberichte“
+let kolonnenMonat = today().slice(0, 7);
+
+// Die Person aus der Personal-Liste, die zum angemeldeten Konto (Name in den Einstellungen) gehört
+async function ichAlsPerson() {
+  const name = (settings.author || '').trim();
+  if (!name) return null;
+  const p = (await db.allPeople()).find((x) => !x.archived && gleicherName(x.name, name));
+  return p ? { personId: p.id, name: p.name, kategorie: kategorieOf(p), funktion: '' } : { personId: null, name, kategorie: '', funktion: '' };
+}
+
+async function istKolonnenfuehrer() {
+  const name = (settings.author || '').trim();
+  if (!name) return false;
+  return (await db.allPeople()).some((x) => x.kolonnenfuehrer && !x.archived && gleicherName(x.name, name));
+}
+
+// Namen der Admin-Geräte (aus der Geräteliste im Repo, höchstens stündlich neu geholt)
+const ADMIN_NAMEN_KEY = 'tagesberichte.adminNamen';
+function adminNamen() {
+  let gemerkt = {};
+  try { gemerkt = JSON.parse(localStorage.getItem(ADMIN_NAMEN_KEY) || '{}'); } catch { /* leer */ }
+  if (isConfigured(settings) && navigator.onLine && Date.now() - (gemerkt.zeit || 0) > 3600000) {
+    ladeGeraete(settings).then((g) => {
+      localStorage.setItem(ADMIN_NAMEN_KEY, JSON.stringify({ zeit: Date.now(), namen: [...new Set(g.filter((x) => x.admin).map((x) => x.name).filter(Boolean))] }));
+    }).catch(() => {});
+  }
+  return [...(gemerkt.namen || []), ...(isAdmin() && settings.author ? [settings.author] : [])];
+}
+
+// Tagesberichte eines Tages von allen Verfassern, ohne Büro-Personen
+async function kolonnenBerichte(datum, leute) {
+  const buero = leute.filter((p) => kategorieOf(p) === BUERO).map((p) => p.name);
+  return (await db.allReports())
+    .filter((r) => istTb(r) && r.datum === datum && !buero.some((n) => gleicherName(n, autorVon(r))))
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+
+async function kolonnenStatus(datum, berichte, leute) {
+  const stunden = (await db.allStunden()).filter((e) => e.datum === datum && ['urlaub', 'krank', 'berufsschule', 'feiertag'].includes(e.typ));
+  const antraege = urlaubLokal().antraege.filter((a) => a.status === 'genehmigt' && !a.ereignis && a.von <= datum && datum <= a.bis);
+  const abwesend = (p) => {
+    const wer = { personId: p.id, name: p.name };
+    return Boolean(feiertag(datum)) || antraege.some((a) => a.betrieb || gehoertZu(a, wer)) || stunden.some((e) => gehoertZu(e, wer));
+  };
+  const erwartet = erwartetePersonen(leute, datum, { admins: adminNamen(), abwesend });
+  return tagStatus(berichte, erwartet, autorVon);
+}
+
+async function renderKolonne() {
+  appbar.innerHTML = '<h1>Stunden</h1>';
+  if (!kolonnenSicht) { location.replace('#/stunden'); return; }
+  const leute = await db.allPeople();
+  const buero = leute.filter((p) => kategorieOf(p) === BUERO).map((p) => p.name);
+  const alle = (await db.allReports()).filter((r) => istTb(r) && (r.datum || '').startsWith(kolonnenMonat)
+    && !buero.some((n) => gleicherName(n, autorVon(r))));
+  const tage = [...new Set(alle.map((r) => r.datum))].sort().reverse();
+  const heute = today();
+  const karten = [];
+  for (const datum of tage) {
+    const berichte = alle.filter((r) => r.datum === datum);
+    const st = await kolonnenStatus(datum, berichte, leute);
+    const z = zusammenfuegen(berichte, autorVon);
+    const h = berichte.reduce((a, r) => a + (workedHours(r) || 0), 0);
+    const n = st.autoren.length;
+    const sub = st.vollstaendig
+      ? `${n} ${n === 1 ? 'Bericht' : 'Berichte'} · ${z.map((x) => x.baustelle || 'Ohne Baustelle').join(' + ')}`
+      : `${n} von ${n + st.fehlen.length} Berichten da · fehlt noch: ${st.fehlen.map((p) => p.name).join(', ')}`;
+    const pill = st.vollstaendig ? '<span class="pill ok">Zusammengefügt</span>'
+      : datum >= heute ? '<span class="pill pending">Wartet</span>' : '<span class="pill error">Unvollständig</span>';
+    const pers = new Set(berichte.flatMap((r) => crewOf(r).map((e) => (e.name || '').toLowerCase()))).size;
+    karten.push({ datum, html: `<a class="rcard stunde" href="#/kolonne/${datum}">
+      <div class="date"><b>${Number(datum.slice(8))}</b><span>${weekday(datum).slice(0, 2)}</span></div>
+      <div class="body"><div class="title">Tagesbericht ${esc(weekday(datum))}</div><div class="preview">${esc(sub)}</div>
+      <div class="meta">${pill}<span>${pers} ${pers === 1 ? 'Person' : 'Personen'}</span></div></div>
+      <div class="hours">${formatHours(h)}</div></a>` });
+  }
+  const wochen = [];
+  for (const k of karten) {
+    const w = kw(k.datum);
+    if (!wochen.length || wochen[wochen.length - 1].kw !== w) wochen.push({ kw: w, karten: [] });
+    wochen[wochen.length - 1].karten.push(k);
+  }
+  view.innerHTML = `
+    ${ansichtUmschalter('tagesberichte')}
+    <p class="hint" style="margin:0 2px 12px">Ein Tagesbericht pro Tag, zusammengefügt aus den Berichten aller Mitarbeiter (ohne Büro).</p>
+    <div class="month-nav">
+      <button class="icon-btn" id="m-prev" aria-label="Vorheriger Monat">${ICON.back}</button>
+      <b>${monatLabel(kolonnenMonat)}</b>
+      <button class="icon-btn" id="m-next" aria-label="Nächster Monat"><span class="flip">${ICON.back}</span></button>
+    </div>
+    ${wochen.length ? wochen.map((w) => `<div class="month"><span>KW ${w.kw}</span><span>${w.karten.length} ${w.karten.length === 1 ? 'Tag' : 'Tage'}</span></div>
+      <div class="card-list">${w.karten.map((k) => k.html).join('')}</div>`).join('')
+    : `<p class="hint" style="text-align:center;margin:28px 0">Für diesen Monat gibt es noch keinen Tagesbericht.${isAdmin() ? '' : ' Tippe oben rechts in „Berichte“ auf Abgleichen, um die Berichte der Kollegen zu holen.'}</p>`}`;
+  ansichtUmschalterBinden();
+  $('#m-prev').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, -1); renderKolonne(); };
+  $('#m-next').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, 1); renderKolonne(); };
+}
+
+async function renderKolonnenTag(datum) {
+  appbar.innerHTML = `<button class="icon-btn" id="back" aria-label="Zurück">${ICON.back}</button>
+    <h1 class="small"><span>Tagesbericht</span><span class="sub">${weekday(datum)}, ${formatDate(datum)}</span></h1>
+    <button class="icon-btn" id="tag-pdf" aria-label="Als PDF teilen">${ICON.share}</button>`;
+  $('#back').onclick = () => (location.hash = '#/tagesberichte');
+  if (!kolonnenSicht) { location.replace('#/stunden'); return; }
+  const leute = await db.allPeople();
+  const berichte = await kolonnenBerichte(datum, leute);
+  if (!berichte.length) {
+    view.innerHTML = `<div class="empty"><h2>Kein Tagesbericht</h2><p>Für ${formatDate(datum)} gibt es auf diesem Handy noch keinen Tagesbericht.</p></div>`;
+    $('#tag-pdf').hidden = true;
+    return;
+  }
+  const st = await kolonnenStatus(datum, berichte, leute);
+  const teile = zusammenfuegen(berichte, autorVon);
+  const files = await Promise.all(berichte.map((r) => db.filesFor(r.id)));
+  const filesVon = (z) => z.berichtIds.flatMap((id) => files[berichte.findIndex((r) => r.id === id)] || []);
+  const wetter = teile.find((r) => (r.wetter || []).length || r.temperatur) || teile[0];
+  const wetterText = [(wetter.wetter || []).map((id) => WETTER.find((w) => w.id === id)).filter(Boolean).map((w) => `${w.icon} ${w.label}`).join(', '),
+    wetter.temperatur ? `${wetter.temperatur} °C` : ''].filter(Boolean).join(' · ');
+
+  const proPerson = new Map();
+  for (const z of teile) {
+    for (const e of crewOf(z)) {
+      const k = (e.name || '').toLowerCase();
+      const x = proPerson.get(k) || { name: e.name, stunden: 0 };
+      x.stunden += entryHours(e) || 0;
+      proPerson.set(k, x);
+    }
+  }
+  const gesamt = [...proPerson.values()].reduce((a, x) => a + x.stunden, 0);
+  const rapportGesamt = teile.reduce((a, z) => a + (rapportStunden(z) || 0), 0);
+  const zeilen = (text, cls = '') => text.split('\n').filter((t) => t.trim()).map((t) => {
+    const m = /^([^:]{2,60}):\s(.*)$/.exec(t);
+    return `<p class="tag-zeile ${cls}">${m ? `<b>${esc(m[1])}:</b> ${esc(m[2])}` : esc(t)}</p>`;
+  }).join('');
+
+  const block = (z, i) => {
+    const crew = crewOf(z);
+    const rp = rapportPostenOf(z);
+    const n = filesVon(z).filter((f) => !f.fotoAufmass && !f.planMarkierung && !f.raumAufmass).length;
+    return `<section class="section tag-bs">
+      <h2>Baustelle ${i + 1} <span class="h-right">${formatHours(workedHours(z))}</span></h2>
+      <div class="tag-bs-kopf">${ICON.pin}<span><b>${esc(z.baustelle || 'Ohne Baustelle')}</b>${z.adresse ? `<small>${esc(z.adresse)}</small>` : ''}</span></div>
+      <div class="crew-sum">${crew.map((e) => `<div class="kv"><span>${esc(e.name)} <small>${esc(e.beginn || '–')}–${esc(e.ende || '–')}${Number(e.pause) ? `, ${e.pause} min Pause` : ''}</small></span><b>${formatHours(entryHours(e))}</b></div>`).join('')}</div>
+      ${gewerkeText(z) ? `<p class="tag-zeile"><b>Art der Arbeit:</b> ${esc(gewerkeText(z))}</p>` : ''}
+      ${(z.taetigkeiten || '').trim() ? `<h3 class="kol-h">Was wurde gemacht?</h3>${zeilen(z.taetigkeiten)}` : ''}
+      ${(z.material || '').trim() ? `<h3 class="kol-h">Material und Geräte</h3>${zeilen(z.material)}` : ''}
+      ${rp.length ? `<p class="tag-zeile rapport"><b>Rapport:</b> ${rp.map((p) => `${esc(p.name)} ${formatHours(Number(String(p.stunden).replace(',', '.')) || null)}${p.arbeit ? ` (${esc(p.arbeit)})` : ''}`).join(', ')}</p>` : ''}
+      ${(z.bemerkungen || '').trim() ? `<h3 class="kol-h">Bemerkungen</h3>${zeilen(z.bemerkungen)}` : ''}
+      ${n ? `<div class="meta tag-meta"><span>${ICON.clip} ${n}</span></div>` : ''}
+      <div class="kol-einzeln">${z.berichtIds.map((id) => { const r = berichte.find((x) => x.id === id); return `<a class="chip" href="#/bericht/${encodeURIComponent(id)}">${esc(autorVon(r) || 'Bericht')}</a>`; }).join('')}</div>
+    </section>`;
+  };
+
+  const n = st.autoren.length;
+  view.innerHTML = `
+    <div class="crew-sum kol-status">${st.vollstaendig ? '<span class="pill ok">Zusammengefügt</span>' : datum >= today() ? '<span class="pill pending">Wartet</span>' : '<span class="pill error">Unvollständig</span>'}
+      <span>${st.vollstaendig ? `Alle haben ihren Bericht geschrieben: ${esc(st.autoren.join(', '))}.` : `${n} von ${n + st.fehlen.length} Berichten da. Fehlt noch: ${esc(st.fehlen.map((p) => p.name).join(', '))}.`}</span></div>
+    ${wetterText ? `<div class="tag-wetter">${esc(wetterText)}</div>` : ''}
+    ${teile.map(block).join('')}
+    <section class="section">
+      <h2>Stunden an diesem Tag <span class="h-right">${formatHours(gesamt)}</span></h2>
+      <div class="crew-sum">
+        ${[...proPerson.values()].map((x) => `<div class="kv"><span>${esc(x.name)}</span><b>${formatHours(x.stunden)}</b></div>`).join('')}
+        ${rapportGesamt ? `<div class="kv rp-teil"><span>davon normale Stunden</span><b>${formatHours(gesamt - rapportGesamt)}</b></div>
+        <div class="kv rp-teil rapport"><span>davon Rapport (Regie)</span><b>${formatHours(rapportGesamt)}</b></div>` : ''}
+        <div class="kv total"><span>Gesamt</span><b>${formatHours(gesamt)}</b></div>
+      </div>
+    </section>
+    <button class="btn primary block" id="kol-pdf" style="margin-bottom:24px">${ICON.share} Tagesbericht als PDF</button>`;
+  window.scrollTo(0, 0);
+
+  const pdf = async () => {
+    toast('PDF wird erstellt …', 8000);
+    let file;
+    try {
+      const items = teile.map((z) => ({ r: z, files: filesVon(z) }));
+      const blob = await buildSammelPdf({
+        titel: `${weekday(datum)}, ${formatDate(datum)}`, von: datum, bis: datum, items, author: st.autoren.join(', '), tagesbericht: true,
+      });
+      file = new File([blob], `Tagesbericht_${datum}_alle.pdf`, { type: 'application/pdf' });
+    } catch (err) {
+      toast(`PDF konnte nicht erstellt werden: ${err.message}`, 4000);
+      return;
+    }
+    hideToast();
+    await sharePdfFile(file, `Tagesbericht ${formatDate(datum)}`, []);
+  };
+  $('#tag-pdf').onclick = pdf;
+  $('#kol-pdf').onclick = pdf;
+}
+
 async function renderStunden() {
   appbar.innerHTML = '<h1>Stunden</h1>';
   const person = stundenPerson();
@@ -4404,11 +4620,12 @@ async function renderStunden() {
       <div class="month"><span>KW ${w.kw}</span><span>${formatHours(w.tage.reduce((a, t) => a + t.items.reduce((b, e) => b + (stundenOf(e) || 0), 0), 0))}</span></div>
       <div class="card-list">${w.tage.map(card).join('')}</div>`).join('')
     : `<p class="hint" style="text-align:center;margin:28px 0">${buero ? 'Für diesen Monat ist noch nichts eingetragen.' : 'Für diesen Monat gibt es noch keinen Tagesbericht.'}</p>`}
-    <button class="btn soft block" id="abwesend" style="margin-top:18px">${ICON.plus} ${buero ? 'Stunden eintragen (Büro)' : 'Urlaub, Krank, Berufsschule eintragen'}</button>
+    ${buero ? '' : `<button class="btn soft block" id="abwesend" style="margin-top:18px">${ICON.plus} Urlaub, Krank, Berufsschule eintragen</button>`}
     <button class="btn soft block" id="stunden-sum" style="margin-top:10px">${ICON.doc} Zusammenfassung</button>
     ${list.length ? `<button class="btn soft block" id="stunden-pdf" style="margin-top:10px">${ICON.share} Stundennachweis als PDF</button>` : ''}
     ${isAdmin() ? `<button class="btn soft block" id="stunden-alle-pdf" style="margin-top:10px">${ICON.doc} Alle Mitarbeiter ${monatLabel(stundenMonat)} als PDF</button>` : ''}
-    <a class="fab" href="#/neu-tb">${ICON.plus}<span>Neuer Tagesbericht</span></a>`;
+    ${buero ? `<button class="fab" id="abwesend">${ICON.plus}<span>Stunden eintragen</span></button>`
+    : `<a class="fab" href="#/neu-tb">${ICON.plus}<span>Neuer Tagesbericht</span></a>`}`;
 
   ansichtUmschalterBinden();
   $('#who-btn').onclick = () => {
@@ -4518,8 +4735,9 @@ let urlaubGeholt = 0;
 let urlaubLaedt = false;
 let urlaubNochmal = false;
 
-const ansichtUmschalter = (aktiv) => `<div class="seg" id="st-ansicht" role="radiogroup" aria-label="Ansicht">
+const ansichtUmschalter = (aktiv) => `<div class="seg${kolonnenSicht ? ' three' : ''}" id="st-ansicht" role="radiogroup" aria-label="Ansicht">
     <button type="button" role="radio" data-ziel="#/stunden" aria-checked="${aktiv === 'stunden'}">Stunden</button>
+    ${kolonnenSicht ? `<button type="button" role="radio" data-ziel="#/tagesberichte" aria-checked="${aktiv === 'tagesberichte'}">Tagesberichte</button>` : ''}
     <button type="button" role="radio" data-ziel="#/urlaub" aria-checked="${aktiv === 'urlaub'}">Urlaub${urlaubZahl() ? ` <span class="st-zahl">${urlaubZahl()}</span>` : ''}</button>
   </div>`;
 function ansichtUmschalterBinden() {
@@ -5653,7 +5871,7 @@ async function runSync(manual) {
   let result;
   try {
     urlaubVorher = offeneIds();
-    result = await syncAll(settings, null, { alle: isAdmin() });
+    result = await syncAll(settings, null, { alle: isAdmin() || await istKolonnenfuehrer() });
   } finally {
     syncing = false;
   }
