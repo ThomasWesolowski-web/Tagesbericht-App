@@ -36,7 +36,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.83.1';
+const APP_VERSION = '1.85.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -942,7 +942,7 @@ async function renderEditor(id) {
     const warn = $('#rp-warn');
     if (warn) {
       const zuViel = rapportZuViel(report);
-      warn.textContent = zuViel.length ? `Mehr Rapportstunden als Arbeitszeit: ${zuViel.join(', ')}` : '';
+      warn.innerHTML = zuViel.length ? `<span>Mehr Rapportstunden als Arbeitszeit:</span> <span data-roh>${esc(zuViel.join(', '))}</span>` : '';
     }
     drawSum();
   };
