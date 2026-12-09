@@ -4,7 +4,7 @@ import { mindmapZeigen } from './mindmap.js';
 import { prepareFile, formatBytes, MAX_FILE_BYTES, slug } from './media.js';
 import {
   WETTER, newReport, newSite, newPerson, crewOf, entryHours, KATEGORIEN, kategorieOf, sortCrew, hoursByKategorie, workedHours, formatHours, formatDate, weekday, monthLabel, parseDate, toMarkdown, ARTEN, artLabel, EINHEITEN, einheitLabel, newPosition, newZeile, normPosition, zeileMenge, zeileLeer, positionSumme, positionLeer, positionMenge, aufmassSummen, formatMenge,
-  ABRECHNUNG, MASCHINEN_VORSCHLAEGE, maschinenStunden, today, newId, GEWERKE, gewerkeText,
+  ABRECHNUNG, MASCHINEN_VORSCHLAEGE, maschinenStunden, today, newId, GEWERKE, gewerkeText, rapportStunden, rapportZuViel, stundenAufteilung, rapportPostenOf,
 } from './report.js';
 import {
   buildPdf, pdfFileName, buildStundenPdf, stundenPdfName, buildStundenAllePdf, stundenAllePdfName, buildSammelPdf, sammelPdfName, buildMaterialPdf, materialPdfName,
@@ -36,7 +36,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.83.1';
+const APP_VERSION = '1.85.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -470,6 +470,7 @@ async function renderEditor(id) {
   report.mitarbeiter = structuredClone(crewOf(report));
   report.abrechnung ||= 'regie';
   report.maschinen ||= [];
+  report.rapportPosten ||= [];
   report.unterschrift ||= null;
   const isDraft = drafts.has(id);
   document.body.classList.add('editing');
@@ -502,6 +503,15 @@ async function renderEditor(id) {
         <div id="crew" class="crew-list"></div>
         <div id="crew-sum" class="crew-sum"></div>
         <button type="button" class="btn soft block" id="add-crew">${ICON.plus} Personal hinzufügen</button>
+      </section>
+
+      <section class="section tagesbericht-only" id="rp-section">
+        <h2>Rapportstunden <span class="h-right" id="rp-sum"></span></h2>
+        <p class="hint" style="margin-top:0">Sind heute Rapportstunden (Regie) angefallen? Diese Stunden stehen im Bericht getrennt von den normalen Stunden.</p>
+        <div class="seg" id="rp-seg" role="radiogroup" aria-label="Rapportstunden angefallen">
+          <button type="button" role="radio" data-rp="nein" aria-checked="${report.rapportAngefallen === false}">Nein</button>
+          <button type="button" role="radio" data-rp="ja" aria-checked="${report.rapportAngefallen === true}">Ja</button></div>
+        <div id="rp-box"></div>
       </section>
 
       <section class="section rapport-only">
@@ -591,12 +601,19 @@ async function renderEditor(id) {
   const pendingTexte = new Map(); // geänderte Bildtexte, die erst beim Speichern übernommen werden
   let sitePlaene = []; // Pläne der gewählten Baustelle
   let speichertGerade = false;
+  let rpNeuZeichnen = () => {}; // Rapportstunden neu zeichnen, wenn sich das Personal ändert
 
   const drawSum = () => {
     const groups = hoursByKategorie(report);
     $('#crew-sum').innerHTML = groups.length ? `
       ${groups.map((g) => `<div class="kv"><span>${esc(g.kategorie)} <small>(${g.personen})</small></span><b>${formatHours(g.stunden)}</b></div>`).join('')}
-      <div class="kv total"><span>Gesamt</span><b>${formatHours(workedHours(report))}</b></div>` : '';
+      <div class="kv total"><span>Gesamt</span><b>${formatHours(workedHours(report))}</b></div>${rpAufteilungHtml()}` : '';
+  };
+  // Aufteilung normale Stunden / Rapport, nur beim Tagesbericht mit Rapportstunden
+  const rpAufteilungHtml = () => {
+    const t = report.art === 'tagesbericht' ? stundenAufteilung(report) : null;
+    return t ? `<div class="kv rp-teil"><span>davon normale Stunden</span><b>${formatHours(t.normal)}</b></div>
+      <div class="kv rp-teil rapport"><span>davon Rapport (Regie)</span><b>${formatHours(t.rapport)}</b></div>` : '';
   };
   const changed = () => {
     unsaved = true;
@@ -625,6 +642,8 @@ async function renderEditor(id) {
       return;
     }
     if (!report.art) report.art = 'tagesbericht';
+    // leere Rapport-Zeilen nicht mitspeichern
+    report.rapportPosten = rapportPostenOf({ ...report, art: 'tagesbericht', rapportAngefallen: true });
     if (report.art === 'aufmass') {
       report.positionen = (report.positionen || []).filter((p) => !positionLeer(p))
         .map((p) => { const q = normPosition(p); const z = q.zeilen.filter((x) => !zeileLeer(x) || x.info); return { ...q, zeilen: z.length ? z : [newZeile()] }; });
@@ -731,6 +750,7 @@ async function renderEditor(id) {
   const showRapport = () => {
     const bd = report.art === 'bedenken';
     $$('.rapport-only').forEach((el) => { el.hidden = report.art !== 'rapport'; });
+    $$('.tagesbericht-only').forEach((el) => { el.hidden = report.art !== 'tagesbericht'; });
     $$('.sign-only').forEach((el) => { el.hidden = !['rapport', 'aufmass', 'bedenken'].includes(report.art); });
     $$('.bericht-only').forEach((el) => { el.hidden = report.art === 'aufmass' || bd; });
     $$('.bedenken-only').forEach((el) => { el.hidden = !bd; });
@@ -915,6 +935,67 @@ async function renderEditor(id) {
   });
   drawMaschinen();
 
+  // Rapportstunden im Tagesbericht: Frage Ja/Nein, dann je Zeile Person, Stunden und Arbeit
+  const drawRpSum = () => {
+    const h = rapportStunden(report);
+    $('#rp-sum').textContent = report.rapportAngefallen && h ? `Summe ${formatHours(h)}` : '';
+    const warn = $('#rp-warn');
+    if (warn) {
+      const zuViel = rapportZuViel(report);
+      warn.innerHTML = zuViel.length ? `<span>Mehr Rapportstunden als Arbeitszeit:</span> <span data-roh>${esc(zuViel.join(', '))}</span>` : '';
+    }
+    drawSum();
+  };
+  const drawRapportPosten = () => {
+    $$('#rp-seg button').forEach((b) => b.setAttribute('aria-checked', report.rapportAngefallen === (b.dataset.rp === 'ja')));
+    if (!report.rapportAngefallen) { $('#rp-box').innerHTML = ''; drawRpSum(); return; }
+    const list = report.rapportPosten;
+    const crew = report.mitarbeiter;
+    const frei = crew.filter((e) => !list.some((p) => (p.personId || p.name) === (e.personId || e.name)));
+    $('#rp-box').innerHTML = list.map((p, i) => `
+      <div class="rp-posten" data-i="${i}">
+        <div class="crew-head">
+          <div class="avatar rp">${esc((p.name || '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</div>
+          <span><b>${esc(p.name || 'Ohne Namen')}</b><small>${esc(p.kategorie || '')}</small></span>
+          <label class="field rp-std"><input type="text" inputmode="decimal" data-p="stunden" value="${esc(p.stunden)}" placeholder="0"><small>Std.</small></label>
+          <button type="button" class="icon-btn rp-remove" aria-label="Zeile entfernen">${ICON.x}</button>
+        </div>
+        <label class="field"><span>Arbeit als Rapport</span><input type="text" data-p="arbeit" value="${esc(p.arbeit)}" placeholder="z. B. Zusatzarbeit Kellerwand ausbessern"></label>
+      </div>`).join('')
+      + '<div class="hint rp-warn" id="rp-warn"></div>'
+      + (crew.length
+        ? `<div class="chips" id="rp-quick">${frei.map((e) => `<button type="button" class="chip" data-rp-person="${esc(e.personId || e.name)}">${ICON.plus} ${esc(e.name)}</button>`).join('')}
+            ${frei.length > 1 ? `<button type="button" class="chip" data-rp-person="*">${ICON.plus} Alle</button>` : ''}</div>`
+        : '<p class="hint" style="margin:0">Zuerst oben das Personal auswählen, dann hier die Rapportstunden je Person eintragen.</p>');
+    $$('#rp-box .rp-posten').forEach((el) => {
+      const p = list[Number(el.dataset.i)];
+      $$('[data-p]', el).forEach((inp) => { inp.oninput = () => { p[inp.dataset.p] = inp.value; drawRpSum(); changed(); }; });
+      $('.rp-remove', el).onclick = () => { list.splice(Number(el.dataset.i), 1); drawRapportPosten(); changed(); };
+    });
+    $$('#rp-quick [data-rp-person]').forEach((b) => {
+      b.onclick = () => {
+        const wahl = b.dataset.rpPerson === '*' ? frei : frei.filter((e) => (e.personId || e.name) === b.dataset.rpPerson);
+        // gleiche Arbeit wie die letzte Zeile vorschlagen, Stunden trägt man selbst ein
+        const arbeit = list.length ? list[list.length - 1].arbeit : '';
+        for (const e of wahl) list.push({ personId: e.personId || null, name: e.name, kategorie: kategorieOf(e), stunden: '', arbeit });
+        drawRapportPosten();
+        changed();
+        const zeilen = $$('#rp-box .rp-posten');
+        $('[data-p=stunden]', zeilen[zeilen.length - wahl.length])?.focus();
+      };
+    });
+    drawRpSum();
+  };
+  rpNeuZeichnen = drawRapportPosten;
+  $$('#rp-seg button').forEach((b) => {
+    b.onclick = () => {
+      report.rapportAngefallen = b.dataset.rp === 'ja';
+      drawRapportPosten();
+      changed();
+    };
+  });
+  drawRapportPosten();
+
   const drawSign = () => {
     const u = report.unterschrift;
     $('#sign-box').innerHTML = u?.dataUrl
@@ -963,6 +1044,7 @@ async function renderEditor(id) {
       };
     });
     drawSum();
+    rpNeuZeichnen();
     const same = $('#crew-same');
     if (same) same.onclick = () => {
       const [first] = crew;
