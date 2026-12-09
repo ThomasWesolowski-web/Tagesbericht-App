@@ -151,6 +151,9 @@ export function newReport() {
     // nur beim Rapport
     abrechnung: 'regie',
     maschinen: [], // { bezeichnung, stunden }
+    // nur beim Tagesbericht: Stunden, die als Rapport (Regie) laufen und getrennt abgerechnet werden
+    rapportAngefallen: null, // null = noch nicht gefragt, false = nein, true = ja
+    rapportPosten: [], // { personId, name, kategorie, stunden, arbeit }
     // nur beim Aufmaß
     positionen: [],
     auftraggeber: '',
@@ -240,6 +243,40 @@ export function workedHours(r) {
   return entryHours(r);
 }
 
+// ---------- Rapportstunden im Tagesbericht ----------
+// Ein Teil der Tagesstunden kann als Rapport (Regie) laufen. Diese Stunden stehen getrennt im Bericht.
+export function rapportPostenOf(r) {
+  if (r?.art !== 'tagesbericht' && r?.art) return [];
+  if (!r?.rapportAngefallen) return [];
+  return (r.rapportPosten || []).filter((p) => (p.name || '').trim() || zahl(p.stunden) > 0 || (p.arbeit || '').trim());
+}
+export function rapportStunden(r) {
+  const h = rapportPostenOf(r).map((p) => zahl(p.stunden)).filter((n) => n > 0);
+  return h.length ? h.reduce((a, b) => a + b, 0) : null;
+}
+// Gesamtstunden, davon Rapport, Rest = normale Stunden (Vertragsleistung)
+export function stundenAufteilung(r) {
+  const gesamt = workedHours(r);
+  const rapport = rapportStunden(r);
+  if (rapport == null) return null;
+  return { gesamt, rapport, normal: gesamt == null ? null : Math.max(0, gesamt - rapport) };
+}
+// Personen, bei denen mehr Rapportstunden eingetragen sind als sie an dem Tag gearbeitet haben
+export function rapportZuViel(r) {
+  const proPerson = new Map();
+  for (const p of rapportPostenOf(r)) {
+    const k = p.personId || p.name;
+    proPerson.set(k, (proPerson.get(k) || 0) + zahl(p.stunden));
+  }
+  const out = [];
+  for (const e of crewOf(r)) {
+    const k = e.personId || e.name;
+    const h = entryHours(e);
+    if (proPerson.has(k) && h != null && proPerson.get(k) > h + 0.001) out.push(e.name);
+  }
+  return out;
+}
+
 // Ältere Berichte (ein Textfeld Personal, eine Arbeitszeit) in die neue Form bringen.
 export function crewOf(r) {
   if (Array.isArray(r.mitarbeiter)) return r.mitarbeiter;
@@ -304,6 +341,7 @@ export function toMarkdown(r, files, author, options = {}) {
     ['Abrechnung', isRapport ? ABRECHNUNG.find((a) => a.id === (r.abrechnung || 'regie'))?.label : ''],
     ['Auftraggeber', r.art === 'bedenken' ? r.auftraggeber : ''],
     ['Stunden gesamt', r.art === 'aufmass' || r.art === 'bedenken' ? '' : formatHours(workedHours(r))],
+    ['Davon Rapport', rapportStunden(r) ? formatHours(rapportStunden(r)) : ''],
     ['Wetter', [wetter, r.temperatur ? `${r.temperatur} °C` : ''].filter(Boolean).join(', ')],
     ['Wetterdaten', wetterQuelle(r)],
     ['Erstellt von', author],
@@ -322,6 +360,14 @@ export function toMarkdown(r, files, author, options = {}) {
     md += '\n### Stunden nach Kategorie\n\n| Kategorie | Personen | Stunden |\n|---|---|---|\n';
     for (const k of hoursByKategorie(r)) md += `| ${k.kategorie} | ${k.personen} | ${formatHours(k.stunden)} |\n`;
     md += `| **Gesamt** | **${crew.length}** | **${formatHours(workedHours(r))}** |\n`;
+  }
+  const rp = rapportPostenOf(r);
+  if (rp.length) {
+    const t = stundenAufteilung(r);
+    md += '\n## Rapportstunden (Regie, getrennt abzurechnen)\n\n| Name | Arbeit | Stunden |\n|---|---|---|\n';
+    for (const p of rp) md += `| ${(p.name || '–').replace(/\|/g, '\\|')} | ${(p.arbeit || '–').replace(/\|/g, '\\|').replace(/\n/g, ' ')} | ${formatHours(zahl(p.stunden) || null)} |\n`;
+    md += `| **Summe Rapport** | | **${formatHours(t.rapport)}** |\n`;
+    md += `\nNormale Stunden ${formatHours(t.normal)} · Rapport ${formatHours(t.rapport)} · Gesamt ${formatHours(t.gesamt)}\n`;
   }
   if (r.art === 'aufmass') md += aufmassMarkdown(r);
   if (r.art === 'bedenken') {

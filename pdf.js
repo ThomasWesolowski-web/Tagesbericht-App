@@ -3,7 +3,7 @@
 
 import {
   WETTER, ABRECHNUNG, artLabel, normPosition, positionLeer, positionSumme, zeileMenge, zeileLeer, aufmassSummen, formatMenge, formatMass, einheitLabel, crewOf, sortCrew, kategorieOf, entryHours, hoursByKategorie,
-  workedHours, maschinenStunden, formatHours, formatDate, weekday, gewerkeText,
+  workedHours, maschinenStunden, formatHours, formatDate, weekday, gewerkeText, rapportPostenOf, rapportStunden, stundenAufteilung, zahl,
 } from './report.js';
 import { slug } from './media.js';
 import { planElemente, gruppeElemente, massstabFuer, grenzen, berechne as raumBerechne, fmt2 as raumZahl } from './raumgeometrie.js';
@@ -227,6 +227,7 @@ async function drawReport(doc, r, files, author, { neueSeite = false } = {}) {
   ].filter((f) => f[1] && String(f[1]).trim()) : [
     ['Auftragsnummer', r.auftrag],
     ['Stunden gesamt', formatHours(workedHours(r))],
+    rapportStunden(r) ? ['Davon Rapport', formatHours(rapportStunden(r))] : null,
     // automatisch geholt: Quelle im Titel, damit der Wert selbst in das Kästchen passt
     [r.wetterAuto ? 'Wetter (Quelle DWD)' : 'Wetter', [wetter, r.temperatur ? `${r.temperatur} °C` : ''].filter(Boolean).join(', ')],
     isRapport ? ['Abrechnung', ABRECHNUNG.find((a) => a.id === (r.abrechnung || 'regie'))?.label] : null,
@@ -494,6 +495,31 @@ async function drawReport(doc, r, files, author, { neueSeite = false } = {}) {
     table(
       [{ label: 'Stunden nach Kategorie', w: 92 }, { label: 'Personen', w: 30 }, { label: 'Stunden', w: CW - 122, align: 'right' }],
       [...groups.map((g) => [g.kategorie, g.personen, formatHours(g.stunden)]), ['Gesamt', crew.length, formatHours(workedHours(r))]],
+      { boldLast: true },
+    );
+  }
+
+  // Rapportstunden im Tagesbericht: getrennt von den normalen Stunden
+  const rapportPosten = rapportPostenOf(r);
+  if (rapportPosten.length) {
+    const t = stundenAufteilung(r);
+    heading('Rapportstunden (Regie, getrennt abzurechnen)', 20 + rapportPosten.length * 7);
+    table(
+      [{ label: 'Name', w: 52 }, { label: 'Arbeit als Rapport', w: CW - 52 - 26 }, { label: 'Stunden', w: 26, align: 'right' }],
+      [
+        ...rapportPosten.map((p) => [p.name || '–', p.arbeit || '–', formatHours(zahl(p.stunden) || null)]),
+        ['Summe Rapport', '', formatHours(t.rapport)],
+      ],
+      { boldLast: true },
+    );
+    ensure(32);
+    table(
+      [{ label: 'Aufteilung der Stunden', w: CW - 40 }, { label: 'Stunden', w: 40, align: 'right' }],
+      [
+        ['Normale Stunden (Vertragsleistung)', formatHours(t.normal)],
+        ['Rapportstunden (Regie)', formatHours(t.rapport)],
+        ['Gesamt', formatHours(t.gesamt)],
+      ],
       { boldLast: true },
     );
   }

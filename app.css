@@ -1097,3 +1097,22 @@ button.zp-dc { cursor: pointer; }
 .mm-blatt { display: inline-block; border: 1.5px solid var(--mm-farbe); border-radius: 10px; padding: 5px 10px; background: color-mix(in srgb, var(--mm-farbe) 8%, var(--surface)); }
 .mm-blatt small { display: block; color: var(--ink-2); font-size: .85rem; line-height: 1.35; }
 .mm-tag { display: inline-block; font-size: .68rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 2px; }
+
+/* Rapportstunden im Tagesbericht (1.85.0) */
+#rp-seg { margin-bottom: 12px; }
+.rp-posten { border: 1px solid var(--line, #e5e7eb); border-radius: 12px; padding: 10px 12px 2px; margin-bottom: 10px; }
+.rp-posten .crew-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.rp-posten .crew-head > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rp-posten .avatar.rp { background: #fff1e0; color: #b45309; }
+.rp-std { display: flex; align-items: center; gap: 4px; flex: none; }
+.rp-std input { width: 64px; text-align: right; }
+.rp-std small { color: var(--ink-3); }
+.rp-warn { color: #b42318; margin: 0 0 8px; }
+.rp-warn:empty { display: none; }
+.crew-sum .kv.rp-teil { font-size: .92rem; }
+.crew-sum .kv.rp-teil.rapport b { color: #b45309; }
+#rp-quick { margin-top: 4px; }
+#rp-quick .chip { display: inline-flex; align-items: center; gap: 4px; }
+#rp-quick .chip svg { width: 16px; height: 16px; flex: none; }
+.rp-posten .field.rp-std { margin: 0; flex-direction: row; }
+.rp-posten .field.rp-std input { width: 62px; padding: 8px 10px; }
