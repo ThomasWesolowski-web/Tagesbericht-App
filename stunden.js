@@ -141,3 +141,50 @@ export function stundenZusammenfuehren(lokal, remote, geloescht) {
   }
   return [...map.values()];
 }
+
+// ---------- Stunden aus Tagesberichten (ab 1.86.0) ----------
+// Die Stunden entstehen nur noch aus dem Tagesbericht: Wer den Bericht schreibt, trägt die Zeiten
+// aller Personen ein; beim Speichern bekommt jede Person daraus ihren Stunden-Eintrag (je Baustelle einer).
+// Die Einträge tragen berichtId und werden beim Ändern/Löschen des Berichts mitgeändert.
+export function tbStundenId(berichtId, e) {
+  return `tb:${berichtId}:${e.personId || `name:${(e.name || '').trim().toLowerCase()}`}`;
+}
+
+export function stundenAusTagesbericht(r, author = '') {
+  if ((r.art || 'tagesbericht') !== 'tagesbericht') return [];
+  const rapport = new Map();
+  for (const p of (r.rapportAngefallen ? r.rapportPosten || [] : [])) {
+    const k = p.personId || (p.name || '').trim().toLowerCase();
+    const h = Number(String(p.stunden ?? '').replace(',', '.')) || 0;
+    if (h > 0) rapport.set(k, (rapport.get(k) || 0) + h);
+  }
+  return (r.mitarbeiter || [])
+    .filter((e) => (e.name || '').trim() && e.beginn && e.ende)
+    .map((e) => {
+      const rp = rapport.get(e.personId || (e.name || '').trim().toLowerCase());
+      return newStunde({
+        id: tbStundenId(r.id, e),
+        personId: e.personId || null,
+        name: e.name,
+        datum: r.datum,
+        typ: 'arbeit',
+        beginn: e.beginn,
+        ende: e.ende,
+        pause: e.pause === '' || e.pause == null ? 0 : Number(e.pause) || 0,
+        baustelleId: r.baustelleId || null,
+        baustelle: r.baustelle || '',
+        gewerke: [...(r.gewerke || [])],
+        gewerkFrei: r.gewerkFrei || '',
+        notiz: rp ? `davon ${formatHours(rp)} Rapport` : '',
+        berichtId: r.id,
+        erstelltVon: author || '',
+        rapportStunden: rp || 0,
+      });
+    });
+}
+
+// Gleiche Angaben? Dann muss der Eintrag nicht neu geschrieben (und hochgeladen) werden.
+export function stundeGleich(a, b) {
+  const k = ['personId', 'name', 'datum', 'typ', 'beginn', 'ende', 'pause', 'baustelleId', 'baustelle', 'gewerkFrei', 'notiz', 'erstelltVon'];
+  return k.every((x) => String(a[x] ?? '') === String(b[x] ?? '')) && (a.gewerke || []).join('|') === (b.gewerke || []).join('|');
+}

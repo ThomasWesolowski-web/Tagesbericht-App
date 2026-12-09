@@ -2,9 +2,10 @@
 // Bei neuen Funktionen hier den passenden Ast ergänzen.
 
 const AESTE = [
-  { n: 'Berichte', t: 'Tagesbericht & Rapport', z: [
+  { n: 'Berichte', t: 'Rapport & Bedenken', z: [
     ['Baustelle zuerst wählen', 'Vorschläge beim Eintippen, auch aus früheren Berichten'],
-    ['Art wählen', 'Tagesbericht, Rapport oder Bedenkenanmeldung'],
+    ['Art wählen', 'Rapport oder Bedenkenanmeldung; Tagesberichte im Reiter Stunden'],
+    ['Ältere Tagesberichte', 'Von vor 1.86.0, weiter unter Berichte'],
     ['Rapport', 'Regie oder Pauschal, Maschinen inkl. LKW/Transporter, Unterschrift Bauherr'],
     ['Rapportstunden im Tagesbericht', 'Frage Ja/Nein, Stunden je Person getrennt von den normalen Stunden'],
     ['Wetter automatisch', 'Über den Standort des Handys, Daten vom Deutschen Wetterdienst, ohne Netz von Hand'],
@@ -22,10 +23,13 @@ const AESTE = [
     ['Am PC speichern', 'Knopf „Speichern“ legt alles in einen festen Ablage-Ordner'],
     ['Zusammenfassung-PDF', 'Mehrere Berichte auf einmal'],
     ['Materialliste', 'Aus Rapporten, Summen je Material, PDF und Excel'],
-    ['Stundennachweis', 'Eine Seite pro Mitarbeiter und Monat'],
+    ['Stundennachweis', 'Eine Seite pro Mitarbeiter und Monat, eine Zeile pro Tag'],
     ['Monats-PDF aller Mitarbeiter', 'Übersicht und je Person ein Nachweis', 'Admin']] },
   { n: 'Stunden', t: 'Stunden', z: [
-    ['Stunden eintragen', 'Mit Pflichtfeldern'],
+    ['Tagesbericht', 'Nur noch hier; mehrere Baustellen pro Tag, je Baustelle Zeiten, Arbeit, Material'],
+    ['Stunden aus dem Tagesbericht', 'Jede Person im Bericht bekommt ihre Stunden automatisch'],
+    ['Urlaub, Krank, Berufsschule', 'Weiter als eigener Eintrag'],
+    ['Zusammenfassung', 'Rapportstunden je Baustelle getrennt'],
     ['Auf allen Geräten gleich', 'Abgleich nach letzter Änderung'],
     ['Büro-Personen', 'Eintrag „Büro“ ohne Gewerk'],
     ['Namen werden erkannt', 'Auch mit vertauschtem Vor- und Nachnamen'],

@@ -1116,3 +1116,20 @@ button.zp-dc { cursor: pointer; }
 #rp-quick .chip svg { width: 16px; height: 16px; flex: none; }
 .rp-posten .field.rp-std { margin: 0; flex-direction: row; }
 .rp-posten .field.rp-std input { width: 62px; padding: 8px 10px; }
+
+/* Tagesbericht des Tages (Reiter Stunden, ab 1.86.0) */
+.tag-wetter { margin: 0 4px 12px; font-size: .9rem; color: var(--ink-2); font-weight: 600; }
+.tag-bs-kopf { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.tag-bs-kopf > svg { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.tag-bs-kopf span { min-width: 0; }
+.tag-bs-kopf b { display: block; font-weight: 650; }
+.tag-bs-kopf small { display: block; color: var(--ink-3); font-size: .82rem; }
+.tag-zeile { margin: 0 0 6px; font-size: .9rem; line-height: 1.45; white-space: pre-line; }
+.tag-zeile b { color: var(--ink-2); font-weight: 650; }
+.tag-zeile.rapport b { color: var(--warn); }
+.tag-meta { margin: 4px 0 10px; display: flex; gap: 10px; align-items: center; font-size: .78rem; color: var(--ink-3); }
+.tag-meta svg { width: 14px; height: 14px; vertical-align: -2px; }
+a.banner.tb-hinweis { text-decoration: none; color: inherit; background: var(--accent-soft); }
+a.banner.tb-hinweis svg { color: var(--accent); }
+.tag-bs .kv b { white-space: nowrap; margin-left: 10px; }
+.tag-bs .kv small { display: block; }
