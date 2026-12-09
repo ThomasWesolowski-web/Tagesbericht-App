@@ -28,6 +28,7 @@ Veröffentlicht über GitHub Pages aus `main` (Root): https://thomaswesolowski-w
 | `i18n.js` | Oberflächen-Sprachen DE/PL/RO/MK/SQ |
 | `wetter.js` | Wetter über den Standort des Handys holen (Bright Sky = Daten des DWD, ohne Schlüssel), Umrechnung in die Wetter-Knöpfe (`tests/wetter.test.mjs`) |
 | `translate.js` | Freitexte beim Hochladen ins Deutsche übersetzen (MyMemory) |
+| `kolonne.js` | Zusammengefügter Tagesbericht (ab 1.87.0): Berichte aller Mitarbeiter eines Tages je Baustelle zusammenfügen, wer erwartet wird und wer fehlt (`tests/kolonne.test.mjs`); Kolonnenführer = Personal-Feld `kolonnenfuehrer` |
 | `zeitplan.js` | Baustellen-Zeitplan (nur Admin): Aufträge mit Abschnitten, Gerüst-Standzeit, Auslastung; Repo `planung/zeitplan.json` |
 | `verbrauch.js` | Materialliste aus Rapporten: Mengen im Freitext „Material und Geräte“ erkennen, je Material summieren, Excel-Datei (`tests/verbrauch.test.mjs`) |
 | `bedenken.js` | Bedenkenanmeldung nach § 4 Abs. 3 VOB/B: Anlässe mit vorformulierten Texten, Brieftext für PDF/Markdown (`tests/bedenken.test.mjs`); Berichtsart `bedenken`, Felder `bd…` |

@@ -1133,3 +1133,12 @@ a.banner.tb-hinweis { text-decoration: none; color: inherit; background: var(--a
 a.banner.tb-hinweis svg { color: var(--accent); }
 .tag-bs .kv b { white-space: nowrap; margin-left: 10px; }
 .tag-bs .kv small { display: block; }
+
+/* Zusammengefügter Tagesbericht der Kolonne (ab 1.87.0) */
+.kol-status { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; font-size: .9rem; }
+.kol-status .pill { flex: none; }
+.kol-h { margin: 12px 0 4px; font-size: .78rem; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.kol-einzeln { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.kol-einzeln .chip { text-decoration: none; font-size: .8rem; }
+a.rcard { text-decoration: none; color: inherit; }
+#st-ansicht.three { margin-bottom: 14px; }
