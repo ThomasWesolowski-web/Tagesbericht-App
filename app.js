@@ -11,7 +11,7 @@ import {
 } from './pdf.js';
 import { materialListe, materialXlsx, mengeText } from './verbrauch.js';
 import {
-  TYPEN, typLabel, hatZeiten, newStunde, stundenOf, personKey, kw, summe, sortStunden, monatLabel, shiftMonth,
+  TYPEN, typLabel, hatZeiten, newStunde, stundenOf, personKey, kw, summe, sortStunden, monatLabel, shiftMonth, stundenAusTagesbericht, stundeGleich,
 } from './stunden.js';
 import {
   isConfigured, syncAll, syncReport, testConnection, deleteRemote, loadAdminConfig, saveAdminConfig, loadStundenRemote, loadStundenMonatAlle, namensSchluessel, meldeGeraet, ladeGeraete, setzeAdminFreigabe, urlaubAbgleichen, syncStunden, planNeuHolen,
@@ -36,7 +36,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.85.0';
+const APP_VERSION = '1.86.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -202,13 +202,27 @@ async function route() {
   $$('.tabbar a[data-tab]').forEach((a) => a.classList.toggle('active',
     (a.dataset.tab === 'list' && hash === '#/')
     || (a.dataset.tab === 'sites' && (hash.startsWith('#/baustelle') || hash.startsWith('#/zeitplan')))
-    || (a.dataset.tab === 'hours' && (hash === '#/stunden' || hash === '#/urlaub'))
+    || (a.dataset.tab === 'hours' && (hash === '#/stunden' || hash === '#/urlaub' || hash.startsWith('#/tag/')))
     || (a.dataset.tab === 'aufmass' && hash.startsWith('#/aufmass'))
     || (a.dataset.tab === 'settings' && (hash === '#/einstellungen' || hash === '#/personal' || hash === '#/handbuch' || hash === '#/mindmap'))));
   leisteFormen();
 
   if (hash === '#/aufmass/neu') {
     const r = { ...newReport(), art: 'aufmass' };
+    drafts.set(r.id, r);
+    location.replace(`#/bericht/${r.id}`);
+    return;
+  }
+  // Neuer Tagesbericht (nur noch aus dem Reiter Stunden): Art steht fest, Datum optional
+  const neuTb = /^#\/neu-tb(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(hash);
+  if (neuTb) {
+    const r = { ...newReport(), art: 'tagesbericht', stundenAusBericht: true, ...(neuTb[1] ? { datum: neuTb[1] } : {}) };
+    // weitere Baustelle am selben Tag: Wetter und Personal vom Tag übernehmen, Zeiten neu eintragen
+    const tag = neuTb[1] ? (await tagBerichte(neuTb[1]))[0] : null;
+    if (tag) {
+      Object.assign(r, { wetter: [...(tag.wetter || [])], temperatur: tag.temperatur || '', wetterAuto: tag.wetterAuto || null });
+      r.mitarbeiter = crewOf(tag).map((e) => ({ personId: e.personId || null, name: e.name, kategorie: e.kategorie, funktion: e.funktion || '', beginn: '', ende: '', pause: '' }));
+    }
     drafts.set(r.id, r);
     location.replace(`#/bericht/${r.id}`);
     return;
@@ -234,6 +248,8 @@ function seiteZeigen(hash) {
   if (hash === '#/baustellen') return renderSites();
   if (hash === '#/zeitplan') return renderZeitplan();
   if (hash === '#/stunden') return renderStunden();
+  const tag = /^#\/tag\/(\d{4}-\d{2}-\d{2})(?:\/(.+))?$/.exec(hash);
+  if (tag) return renderTag(tag[1], tag[2] ? decodeURIComponent(tag[2]) : null);
   if (hash === '#/urlaub') return renderUrlaub();
   if (hash === '#/personal') return renderPeople();
   if (hash === '#/einstellungen') return renderSettings();
@@ -241,6 +257,7 @@ function seiteZeigen(hash) {
   if (hash === '#/mindmap') return renderMindmap();
   if (hash === '#/aufmass') return renderAufmassWahl();
   if (hash === '#/aufmass/liste') return renderList({ aufmass: true });
+  if (hash === '#/alte-tagesberichte') return renderList({ alteTb: true });
   return renderList();
 }
 
@@ -283,14 +300,18 @@ function renderAufmassWahl() {
 
 // ---------- Übersicht ----------
 
-async function renderList({ aufmass = false } = {}) {
+async function renderList({ aufmass = false, alteTb = false } = {}) {
   const alle = await db.allReports();
   const pending = alle.filter((r) => r.dirty).length;
-  const reports = alle.filter((r) => (r.art === 'aufmass') === aufmass);
+  // Tagesberichte stehen seit 1.86.0 im Reiter Stunden; hier nur Rapporte und Bedenkenanmeldungen
+  const reports = alle.filter((r) => (aufmass ? r.art === 'aufmass'
+    : alteTb ? istTb(r) && !r.stundenAusBericht
+    : r.art === 'rapport' || r.art === 'bedenken'));
+  const alteAnzahl = aufmass || alteTb ? 0 : alle.filter((r) => istTb(r) && !r.stundenAusBericht).length;
   const configured = isConfigured(settings);
 
   appbar.innerHTML = `
-    <h1>${aufmass ? 'Aufmaß' : 'Tagesberichte'}</h1>
+    <h1>${aufmass ? 'Aufmaß' : alteTb ? 'Ältere Tagesberichte' : 'Berichte'}</h1>
     ${aufmass ? '' : `<button class="icon-btn" id="sum-btn" aria-label="Zusammenfassung als PDF">${ICON.doc}</button>`}
     <button class="icon-btn ${syncing ? 'spin' : ''}" id="sync-btn" aria-label="Jetzt hochladen">
       ${configured ? ICON.sync : ICON.cloud}
@@ -340,9 +361,11 @@ async function renderList({ aufmass = false } = {}) {
           <circle cx="88" cy="88" r="16" fill="var(--accent)"/>
           <path d="M88 80v16M80 88h16" stroke="var(--accent-ink)" stroke-width="3.5" stroke-linecap="round"/>
         </svg>
-        <h2>Noch keine Berichte</h2>
-        <p>Lege deinen ersten Tagesbericht an. Er wird sofort auf dem Handy gespeichert, auch ohne Netz.</p>
-        <a class="btn primary" href="#/neu">Ersten Bericht anlegen</a>
+        <h2>Noch keine Rapporte</h2>
+        <p>Hier stehen Rapporte und Bedenkenanmeldungen. Tagesberichte schreibst du im Reiter Stunden, daraus entstehen auch die Stunden.</p>
+        <a class="btn primary" href="#/neu">Rapport anlegen</a>
+        <a class="btn soft" href="#/neu-tb" style="margin-top:10px">Tagesbericht im Reiter Stunden</a>
+        ${alteAnzahl ? `<a class="btn ghost" href="#/alte-tagesberichte" style="margin-top:10px">Ältere Tagesberichte (${alteAnzahl})</a>` : ''}
       </div>`;
     bindInstall();
     return;
@@ -357,9 +380,11 @@ async function renderList({ aufmass = false } = {}) {
       <div class="stat"><b>${monthCount}</b><span>Berichte im ${monthLabel(new Date().toISOString().slice(0, 10)).split(' ')[0]}</span></div>
       <div class="stat ${pending && configured ? 'attention' : ''}"><b>${configured ? pending : '–'}</b><span>${configured ? 'nicht hochgeladen' : 'Sync aus'}</span></div>
     </div>
+    ${alteTb ? '' : `<a class="banner tb-hinweis" href="#/stunden">${ICON.clock}<div>Tagesberichte schreibst du jetzt im Reiter „Stunden“. Daraus entstehen auch die Stunden.</div></a>`}
     <label class="search">${ICON.search}<input id="search" type="search" placeholder="Baustelle, Arbeiten, Personal …" autocomplete="off"></label>
     <div id="list"></div>
-    <a class="fab" href="#/neu">${ICON.plus}<span>Neuer Bericht</span></a>`;
+    ${alteAnzahl ? `<a class="btn ghost block" href="#/alte-tagesberichte" style="margin-top:16px">${ICON.doc} Ältere Tagesberichte (${alteAnzahl})</a>` : ''}
+    ${alteTb ? '' : `<a class="fab" href="#/neu">${ICON.plus}<span>Neuer Bericht</span></a>`}`;
   view.innerHTML = html;
   bindInstall();
 
@@ -477,7 +502,7 @@ async function renderEditor(id) {
 
   appbar.innerHTML = `
     <button class="icon-btn" id="back" aria-label="Zurück">${ICON.back}</button>
-    <h1 class="small"><span id="head-title">${isDraft ? (report.art === 'aufmass' ? 'Neues Aufmaß' : report.art === 'bedenken' ? 'Neue Bedenkenanmeldung' : 'Neuer Bericht') : artLabel(report)}</span><span class="sub" id="head-date">${weekday(report.datum)}, ${formatDate(report.datum)}</span></h1>
+    <h1 class="small"><span id="head-title">${isDraft ? (report.art === 'aufmass' ? 'Neues Aufmaß' : report.art === 'bedenken' ? 'Neue Bedenkenanmeldung' : report.art === 'tagesbericht' ? 'Neuer Tagesbericht' : 'Neuer Bericht') : artLabel(report)}</span><span class="sub" id="head-date">${weekday(report.datum)}, ${formatDate(report.datum)}</span></h1>
     <button class="icon-btn" id="menu-btn" aria-label="Mehr">${ICON.more}</button>`;
   const wetterChips = WETTER.map((w) =>
     `<button type="button" class="chip" data-wetter="${w.id}" aria-pressed="${report.wetter.includes(w.id)}">${w.icon} ${w.label}</button>`).join('');
@@ -487,7 +512,7 @@ async function renderEditor(id) {
     <form id="form" autocomplete="off" onsubmit="return false">
       <section class="section">
         <h2>Allgemein</h2>
-        <div class="seg bericht-only" id="art-seg" role="radiogroup" aria-label="Art">${ARTEN.filter((a) => a.id !== 'bedenken').map((a) =>
+        <div class="seg" id="art-seg" role="radiogroup" aria-label="Art" hidden>${ARTEN.filter((a) => a.id !== 'bedenken').map((a) =>
           `<button type="button" role="radio" data-art="${a.id}" aria-checked="${report.art === a.id}">${a.label}</button>`).join('')}</div>
         <label class="field"><span>Datum</span><input type="date" data-field="datum" value="${esc(report.datum)}" required></label>
         <div class="field"><span>Baustelle</span><button type="button" class="site-pick" id="site-pick"></button></div>
@@ -625,8 +650,14 @@ async function renderEditor(id) {
     $('#head-date').textContent = `${weekday(report.datum)}, ${formatDate(report.datum)}`;
   };
 
-  const leave = () => {
+  const leave = (gespeichert = false) => {
     editorHooks = null;
+    if (report.art === 'tagesbericht') {
+      // gespeichert: zum Tagesbericht des Tages; abgebrochen: zurück, woher man kam
+      if (gespeichert || !isDraft) location.hash = `#/tag/${report.datum}${report.fremd && report.erstelltVon ? `/${encodeURIComponent(report.erstelltVon)}` : ''}`;
+      else location.hash = '#/stunden';
+      return;
+    }
     location.hash = report.art === 'aufmass' ? '#/aufmass/liste' : '#/';
   };
   const discard = async () => {
@@ -682,6 +713,7 @@ async function renderEditor(id) {
         report.updatedAt = Date.now();
         report.dirty = true;
         await db.putReport(report);
+        if (report.art === 'tagesbericht') await tagesStundenUebernehmen(report, stored);
       })(), 20000);
     } catch (err) {
       speichertGerade = false;
@@ -694,9 +726,9 @@ async function renderEditor(id) {
     pendingAdds.clear();
     if (drafts.delete(report.id)) requestPersistentStorage();
     unsaved = false;
-    toast(report.art === 'aufmass' ? 'Aufmaß gespeichert.' : report.art === 'bedenken' ? 'Bedenkenanmeldung gespeichert.' : 'Bericht gespeichert.');
+    toast(report.art === 'aufmass' ? 'Aufmaß gespeichert.' : report.art === 'bedenken' ? 'Bedenkenanmeldung gespeichert.' : report.art === 'tagesbericht' ? 'Tagesbericht gespeichert. Die Stunden sind eingetragen.' : 'Bericht gespeichert.');
     scheduleAutoSync(1500);
-    leave();
+    leave(true);
   };
   const cancel = async () => {
     if (unsaved && !confirm(isDraft ? 'Neuen Bericht verwerfen?' : 'Änderungen verwerfen?')) return;
@@ -772,8 +804,10 @@ async function renderEditor(id) {
   const chooseArt = () => {
     const { sheet, close } = openSheet(`
       <h2>Was möchtest du erstellen?</h2>
-      <div class="art-choice">${ARTEN.map((a) => `<button type="button" class="pick" data-art="${a.id}">
-        ${a.id === 'rapport' ? ICON.clock : a.id === 'bedenken' ? ICON.info : ICON.doc}<span><b>${a.label}</b><small>${a.hint}</small></span></button>`).join('')}</div>`);
+      <div class="art-choice">${ARTEN.filter((a) => a.id !== 'tagesbericht').map((a) => `<button type="button" class="pick" data-art="${a.id}">
+        ${a.id === 'rapport' ? ICON.clock : a.id === 'bedenken' ? ICON.info : ICON.doc}<span><b>${a.label}</b><small>${a.hint}</small></span></button>`).join('')}</div>
+      <a class="banner tb-hinweis" href="#/stunden" style="margin-top:12px">${ICON.clock}<div>Tagesberichte schreibst du jetzt im Reiter „Stunden“. Daraus entstehen auch die Stunden.</div></a>`);
+    $('.tb-hinweis', sheet).onclick = () => { close(); };
     $$('.pick', sheet).forEach((b) => { b.onclick = () => { close(); setArt(b.dataset.art); }; });
   };
   if (isDraft && !report.baustelleId) setTimeout(chooseSite, 150);
@@ -1139,6 +1173,7 @@ async function renderEditor(id) {
   wetterAutomatisch = () => {
     if (settings.wetterAuto !== false && report.art !== 'aufmass' && report.art !== 'bedenken' && wetterLeer()) wetterAbfragen(true);
   };
+  if (isDraft && report.art === 'tagesbericht') setTimeout(() => wetterAutomatisch(), 0);
 
   const drawThumbs = async () => {
     const files = (await db.filesFor(report.id)).filter((f) => !pendingRemovals.has(f.id) && !f.fotoAufmass && !f.planMarkierung && !f.raumAufmass);
@@ -2067,9 +2102,10 @@ async function removeReport(report, saved) {
   }
   await editorHooks?.discard();
   await db.deleteReport(report.id);
+  if ((report.art || 'tagesbericht') === 'tagesbericht') await tagesStundenUebernehmen({ ...report, mitarbeiter: [] }, report);
   toast('Bericht gelöscht.');
   editorHooks = null;
-  location.hash = '#/';
+  location.hash = (report.art || 'tagesbericht') === 'tagesbericht' ? `#/tag/${report.datum}` : '#/';
 }
 
 function openMenu(items) {
@@ -3776,7 +3812,7 @@ async function openZusammenfassung(preset = {}) {
   const reports = (await db.allReports()).filter((r) => r.art !== 'aufmass' && r.art !== 'bedenken');
   if (!reports.length) { toast('Es gibt noch keine Berichte.'); return; }
   const sites = await db.allSites();
-  const f = { baustelleId: preset.baustelleId || '', art: '', abr: '', von: '', bis: '', gesamt: true };
+  const f = { baustelleId: preset.baustelleId || '', art: preset.art || '', abr: '', von: '', bis: '', gesamt: true };
   const abrPasst = (r) => !f.abr || (f.abr === 'ab') === istAbgerechnet(r.id);
   // „Gesamter Zeitraum“ = erster bis letzter Bericht der gewählten Baustelle/Art
   const gesamt = () => {
@@ -3793,9 +3829,9 @@ async function openZusammenfassung(preset = {}) {
       ${siteIds.map((id) => `<option value="${esc(id)}" ${id === f.baustelleId ? 'selected' : ''}>${esc(siteName(id))}</option>`).join('')}
     </select></label>
     <div class="field"><span>Art</span><div class="seg three" id="z-art">
-      <button type="button" role="radio" data-art="" aria-checked="true">Alle</button>
-      <button type="button" role="radio" data-art="tagesbericht" aria-checked="false">Tagesberichte</button>
-      <button type="button" role="radio" data-art="rapport" aria-checked="false">Rapporte</button></div></div>
+      <button type="button" role="radio" data-art="" aria-checked="${!f.art}">Alle</button>
+      <button type="button" role="radio" data-art="tagesbericht" aria-checked="${f.art === 'tagesbericht'}">Tagesberichte</button>
+      <button type="button" role="radio" data-art="rapport" aria-checked="${f.art === 'rapport'}">Rapporte</button></div></div>
     ${isAdmin() ? `<div class="field"><span>Abrechnung</span><div class="seg three" id="z-abr">
       <button type="button" role="radio" data-abr="" aria-checked="true">Alle</button>
       <button type="button" role="radio" data-abr="offen" aria-checked="false">Offen</button>
@@ -3823,8 +3859,10 @@ async function openZusammenfassung(preset = {}) {
     $$('#z-quick .chip', sheet).forEach((c) => c.setAttribute('aria-pressed', c.dataset.q === 'alle' ? f.gesamt : !f.gesamt && monatsGrenzen(Number(c.dataset.q)).join() === `${f.von},${f.bis}`));
     const l = auswahl();
     const h = l.reduce((s, r) => s + (workedHours(r) || 0), 0);
+    const rp = l.filter((r) => r.art !== 'rapport').reduce((s, r) => s + (rapportStunden(r) || 0), 0);
     $('#z-info', sheet).innerHTML = l.length
-      ? `<div class="kv total" style="border:0;margin:0;padding-top:4px"><span>${l.length} ${l.length === 1 ? 'Bericht' : 'Berichte'}</span><b>${formatHours(h)}</b></div>`
+      ? `${rp ? `<div class="kv rp-teil"><span>davon normale Stunden</span><b>${formatHours(h - rp)}</b></div><div class="kv rp-teil rapport"><span>davon Rapport aus Tagesberichten</span><b>${formatHours(rp)}</b></div>` : ''}
+        <div class="kv total" style="border:0;margin:0;padding-top:4px"><span>${l.length} ${l.length === 1 ? 'Bericht' : 'Berichte'}</span><b>${formatHours(h)}</b></div>`
       : '<div class="kv"><span>Keine Berichte in dieser Auswahl.</span></div>';
     $('#z-ok', sheet).disabled = !l.length;
   };
@@ -4124,6 +4162,134 @@ function initials(name) {
   return esc((name || '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
 }
 
+// ---------- Tagesbericht des Tages (ab 1.86.0) ----------
+// Ein Tagesbericht ist ein Tag eines Verfassers. Er kann mehrere Baustellen haben; jede Baustelle
+// ist intern ein eigener Bericht (art tagesbericht) mit Personal, Zeiten, Arbeiten, Material, Fotos.
+// So bleiben Repo-Ordner, Zusammenfassung je Baustelle und alte Berichte unverändert.
+const istTb = (r) => (r.art || 'tagesbericht') === 'tagesbericht';
+const autorVon = (r) => ((r.fremd && r.erstelltVon) || r.erstelltVon || settings.author || '').trim();
+
+async function tagBerichte(datum, autor = null) {
+  const wer = (autor ?? (settings.author || '')).trim().toLowerCase();
+  return (await db.allReports())
+    .filter((r) => istTb(r) && r.datum === datum && autorVon(r).toLowerCase() === wer)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+
+// Stunden-Einträge aus einem gespeicherten Tagesbericht neu bilden: neue/geänderte schreiben,
+// weggefallene löschen. Gelöschter Bericht = Bericht ohne Personal.
+// Nur Tagesberichte, die im Reiter Stunden neu angelegt wurden (stundenAusBericht), erzeugen Stunden.
+// Ältere Tagesberichte nicht, weil es für sie schon eigene Stunden-Einträge gibt (sonst doppelt).
+async function tagesStundenUebernehmen(report) {
+  const neu = report.stundenAusBericht ? stundenAusTagesbericht(report, autorVon(report)) : [];
+  const alt = (await db.allStunden()).filter((e) => e.berichtId === report.id);
+  const altMap = new Map(alt.map((e) => [e.id, e]));
+  for (const e of neu) {
+    const vorher = altMap.get(e.id);
+    if (vorher && stundeGleich(vorher, e)) continue;
+    if (vorher) { e.createdAt = vorher.createdAt; if (vorher.datum.slice(0, 7) !== e.datum.slice(0, 7)) db.markStundenDirty(vorher); }
+    await db.putStunde(e);
+  }
+  const bleibt = new Set(neu.map((e) => e.id));
+  for (const e of alt) if (!bleibt.has(e.id)) await db.deleteStunde(e);
+}
+
+// Doppelt eingetragen? Dieselbe Person hat am Tag schon Stunden aus dem Bericht eines anderen.
+async function tagDoppelt(datum, berichte) {
+  const eigene = new Set(berichte.map((r) => r.id));
+  const namen = new Set(berichte.flatMap((r) => crewOf(r).map((e) => (e.personId || e.name || '').toLowerCase())));
+  return (await db.allStunden()).filter((e) => e.datum === datum && e.berichtId && !eigene.has(e.berichtId)
+    && (namen.has((e.personId || '').toLowerCase()) || namen.has((e.name || '').toLowerCase())));
+}
+
+async function renderTag(datum, autor) {
+  const berichte = await tagBerichte(datum, autor);
+  const fremd = autor && autor.trim().toLowerCase() !== (settings.author || '').trim().toLowerCase();
+  appbar.innerHTML = `<h1 class="small"><span>Tagesbericht</span><span class="sub">${weekday(datum)}, ${formatDate(datum)}${fremd ? ` · von ${esc(autor)}` : ''}</span></h1>
+    <button class="icon-btn" id="tag-pdf" aria-label="Als PDF teilen">${ICON.share}</button>`;
+  if (!berichte.length) {
+    view.innerHTML = `<div class="empty"><h2>Kein Tagesbericht</h2><p>Für ${formatDate(datum)} gibt es auf diesem Handy keinen Tagesbericht.</p>
+      <a class="btn primary" href="#/neu-tb/${datum}">Tagesbericht anlegen</a></div>`;
+    $('#tag-pdf').hidden = true;
+    return;
+  }
+  const files = await Promise.all(berichte.map((r) => db.filesFor(r.id)));
+  const wetter = berichte.find((r) => (r.wetter || []).length || r.temperatur) || berichte[0];
+  const wetterText = [(wetter.wetter || []).map((id) => WETTER.find((w) => w.id === id)).filter(Boolean).map((w) => `${w.icon} ${w.label}`).join(', '),
+    wetter.temperatur ? `${wetter.temperatur} °C` : ''].filter(Boolean).join(' · ');
+
+  // Stunden je Person über alle Baustellen des Tages
+  const proPerson = new Map();
+  for (const r of berichte) {
+    const rp = new Map();
+    for (const p of rapportPostenOf(r)) rp.set(p.personId || p.name, (rp.get(p.personId || p.name) || 0) + (Number(String(p.stunden).replace(',', '.')) || 0));
+    for (const e of crewOf(r)) {
+      const k = e.personId || e.name;
+      const x = proPerson.get(k) || { name: e.name, stunden: 0, baustellen: 0, rapport: 0 };
+      x.stunden += entryHours(e) || 0;
+      x.baustellen += 1;
+      x.rapport += rp.get(k) || 0;
+      proPerson.set(k, x);
+    }
+  }
+  const gesamt = [...proPerson.values()].reduce((a, x) => a + x.stunden, 0);
+  const rapportGesamt = [...proPerson.values()].reduce((a, x) => a + x.rapport, 0);
+  const doppelt = await tagDoppelt(datum, berichte);
+
+  const block = (r, i) => {
+    const crew = crewOf(r);
+    const rp = rapportPostenOf(r);
+    const n = files[i].filter((f) => !f.fotoAufmass && !f.planMarkierung && !f.raumAufmass).length;
+    return `<section class="section tag-bs">
+      <h2>Baustelle ${i + 1} <span class="h-right">${formatHours(workedHours(r))}</span></h2>
+      <div class="tag-bs-kopf">${ICON.pin}<span><b>${esc(r.baustelle || 'Ohne Baustelle')}</b>${r.adresse ? `<small>${esc(r.adresse)}</small>` : ''}</span></div>
+      <div class="crew-sum">${crew.length ? crew.map((e) => `<div class="kv"><span>${esc(e.name)} <small>${esc(e.beginn || '–')}–${esc(e.ende || '–')}${Number(e.pause) ? `, ${e.pause} min Pause` : ''}</small></span><b>${formatHours(entryHours(e))}</b></div>`).join('')
+        : '<div class="kv"><span>Noch kein Personal eingetragen.</span></div>'}</div>
+      ${gewerkeText(r) ? `<p class="tag-zeile"><b>Art der Arbeit:</b> ${esc(gewerkeText(r))}</p>` : ''}
+      ${(r.taetigkeiten || '').trim() ? `<p class="tag-zeile"><b>Gemacht:</b> ${esc(r.taetigkeiten)}</p>` : ''}
+      ${(r.material || '').trim() ? `<p class="tag-zeile"><b>Material:</b> ${esc(r.material)}</p>` : ''}
+      ${rp.length ? `<p class="tag-zeile rapport"><b>Rapport:</b> ${rp.map((p) => `${esc(p.name)} ${formatHours(Number(String(p.stunden).replace(',', '.')) || null)}${p.arbeit ? ` (${esc(p.arbeit)})` : ''}`).join(', ')}</p>` : ''}
+      ${(r.bemerkungen || '').trim() ? `<p class="tag-zeile"><b>Bemerkungen:</b> ${esc(r.bemerkungen)}</p>` : ''}
+      <div class="meta tag-meta">${syncPill(r)}${n ? `<span>${ICON.clip} ${n}</span>` : ''}</div>
+      <a class="btn soft block" href="#/bericht/${encodeURIComponent(r.id)}">${ICON.pencil} Baustelle ${i + 1} bearbeiten</a>
+    </section>`;
+  };
+
+  view.innerHTML = `
+    ${wetterText ? `<div class="tag-wetter">${esc(wetterText)}</div>` : ''}
+    ${doppelt.length ? `<div class="banner">${ICON.info}<div>Achtung: ${esc([...new Set(doppelt.map((e) => e.name))].join(', '))} ${new Set(doppelt.map((e) => e.name)).size === 1 ? 'hat' : 'haben'} an diesem Tag schon Stunden aus dem Tagesbericht von ${esc([...new Set(doppelt.map((e) => e.erstelltVon || 'jemand anderem'))].join(', '))}. Bitte prüfen, dass nichts doppelt gezählt wird.</div></div>` : ''}
+    ${berichte.map(block).join('')}
+    <a class="btn primary block" href="#/neu-tb/${datum}" style="margin:4px 0 18px">${ICON.plus} Weitere Baustelle an diesem Tag</a>
+    <section class="section">
+      <h2>Stunden an diesem Tag <span class="h-right">${formatHours(gesamt)}</span></h2>
+      <p class="hint" style="margin-top:0">Daraus entsteht der Stundennachweis jeder Person. Ein eigener Stunden-Eintrag ist nicht nötig.</p>
+      <div class="crew-sum" style="margin-top:10px">
+        ${[...proPerson.values()].map((x) => `<div class="kv"><span>${esc(x.name)}${x.baustellen > 1 ? ` <small>(${x.baustellen} Baustellen)</small>` : ''}</span><b>${formatHours(x.stunden)}</b></div>`).join('')}
+        ${rapportGesamt ? `<div class="kv rp-teil"><span>davon normale Stunden</span><b>${formatHours(gesamt - rapportGesamt)}</b></div>
+        <div class="kv rp-teil rapport"><span>davon Rapport (Regie)</span><b>${formatHours(rapportGesamt)}</b></div>` : ''}
+        <div class="kv total"><span>Gesamt</span><b>${formatHours(gesamt)}</b></div>
+      </div>
+    </section>`;
+  window.scrollTo(0, 0);
+
+  $('#tag-pdf').onclick = async () => {
+    toast('PDF wird erstellt …', 8000);
+    let file;
+    try {
+      const items = berichte.map((r, i) => ({ r, files: files[i] }));
+      const blob = await buildSammelPdf({
+        titel: `${weekday(datum)}, ${formatDate(datum)}`, von: datum, bis: datum, items, author: autor || settings.author, tagesbericht: true,
+      });
+      file = new File([blob], `Tagesbericht_${datum}${berichte.length === 1 ? `_${slug(berichte[0].baustelle || '')}` : ''}.pdf`, { type: 'application/pdf' });
+    } catch (err) {
+      toast(`PDF konnte nicht erstellt werden: ${err.message}`, 4000);
+      return;
+    }
+    hideToast();
+    await sharePdfFile(file, `Tagesbericht ${formatDate(datum)}`, []);
+  };
+}
+
 async function renderStunden() {
   appbar.innerHTML = '<h1>Stunden</h1>';
   const person = stundenPerson();
@@ -4172,33 +4338,58 @@ async function renderStunden() {
   const list = sortStunden(all.filter((e) => e.datum.startsWith(stundenMonat))).reverse();
   const s = summe(list);
 
-  // nach Kalenderwoche gruppieren
-  const weeks = [];
+  // Pro Tag eine Karte: alle Einträge des Tages zusammen (mehrere Baustellen = ein Tagesbericht)
+  const tageMap = new Map();
   for (const e of list) {
-    const w = kw(e.datum);
-    if (!weeks.length || weeks[weeks.length - 1].kw !== w) weeks.push({ kw: w, items: [] });
-    weeks[weeks.length - 1].items.push(e);
+    if (!tageMap.has(e.datum)) tageMap.set(e.datum, []);
+    tageMap.get(e.datum).push(e);
   }
-  const card = (e) => {
-    const d = parseDate(e.datum);
-    const z = hatZeiten(e.typ);
-    const title = z ? (e.baustelle || (e.typ === 'schule' ? 'Berufsschule' : 'Ohne Baustelle')) : typLabel(e.typ);
-    const sub = z ? `${e.beginn || '–'} – ${e.ende || '–'}${Number(e.pause) ? ` · ${e.pause} min Pause` : ''}${gewerkeText(e) ? ` · ${gewerkeText(e)}` : ''}` : (e.notiz || '');
-    return `<button type="button" class="rcard stunde ${z ? '' : 'frei'}" data-id="${e.id}">
-      <div class="date"><b>${d.getDate()}</b><span>${weekday(e.datum).slice(0, 2)}</span></div>
+  const weeks = [];
+  for (const [datum, items] of tageMap) {
+    const w = kw(datum);
+    if (!weeks.length || weeks[weeks.length - 1].kw !== w) weeks.push({ kw: w, tage: [] });
+    weeks[weeks.length - 1].tage.push({ datum, items: sortStunden(items) });
+  }
+  const ich = (settings.author || '').trim().toLowerCase();
+  const card = ({ datum, items }) => {
+    const d = parseDate(datum);
+    const arbeit = items.filter((e) => hatZeiten(e.typ));
+    const frei = items.filter((e) => !hatZeiten(e.typ));
+    const h = arbeit.reduce((a, e) => a + (stundenOf(e) || 0), 0);
+    const baustellen = [...new Set(arbeit.map((e) => e.baustelle || (e.typ === 'schule' ? 'Berufsschule' : 'Ohne Baustelle')))];
+    const title = arbeit.length ? baustellen.join(' + ') : typLabel(frei[0].typ);
+    const beginn = arbeit.map((e) => e.beginn).filter(Boolean).sort()[0];
+    const ende = arbeit.map((e) => e.ende).filter(Boolean).sort().pop();
+    const sub = arbeit.length
+      ? [baustellen.length > 1 ? `${baustellen.length} Baustellen` : '', `${beginn || '–'} – ${ende || '–'}`, [...new Set(arbeit.map(gewerkeText).filter(Boolean))].join(', ')].filter(Boolean).join(' · ')
+      : (frei[0].notiz || '');
+    const tb = arbeit.filter((e) => e.berichtId);
+    const von = [...new Set(tb.map((e) => e.erstelltVon).filter(Boolean))];
+    const vonText = von.length ? (von.every((v) => v.trim().toLowerCase() === ich) ? 'von dir' : `von ${von.join(', ')}`) : '';
+    const rp = tb.reduce((a, e) => a + (e.rapportStunden || 0), 0);
+    const pills = [
+      tb.length ? `<span class="pill ok">Tagesbericht</span>${vonText ? `<span>${esc(vonText)}</span>` : ''}` : '',
+      arbeit.length > tb.length ? '<span class="pill local">Stunden-Eintrag</span>' : '',
+      rp ? `<span class="pill pending">davon ${formatHours(rp)} Rapport</span>` : '',
+      arbeit.length ? frei.map((e) => `<span class="pill art">${typLabel(e.typ)}</span>`).join('') : '',
+      !arbeit.length ? `<span class="pill art">${typLabel(frei[0].typ)}</span>` : '',
+    ].join('');
+    return `<button type="button" class="rcard stunde ${arbeit.length ? '' : 'frei'}" data-datum="${datum}">
+      <div class="date"><b>${d.getDate()}</b><span>${weekday(datum).slice(0, 2)}</span></div>
       <div class="body">
         <div class="title">${esc(title)}</div>
-        <div class="preview">${esc(sub)}${z && e.notiz ? ` · ${esc(e.notiz)}` : ''}</div>
-        ${e.typ !== 'arbeit' ? `<div class="meta"><span class="pill art">${typLabel(e.typ)}</span></div>` : ''}
+        <div class="preview">${esc(sub)}</div>
+        ${pills ? `<div class="meta">${pills}</div>` : ''}
       </div>
-      <div class="hours">${z ? formatHours(stundenOf(e)) : ''}</div></button>`;
+      <div class="hours">${arbeit.length ? formatHours(h) : ''}</div></button>`;
   };
+  const buero = await istBueroPerson(person);
 
   view.innerHTML = `
     ${ansichtUmschalter('stunden')}
     <button type="button" class="site-pick who" id="who-btn">
       <div class="avatar">${initials(person.name)}</div>
-      <span><b>${esc(person.name)}</b><small>Stundennachweis für</small></span>${isAdmin() ? '<em>Ändern</em>' : ''}</button>
+      <span><b>${esc(person.name)}</b><small>Stunden aus Tagesberichten für</small></span>${isAdmin() ? '<em>Ändern</em>' : ''}</button>
     <div class="month-nav">
       <button class="icon-btn" id="m-prev" aria-label="Vorheriger Monat">${ICON.back}</button>
       <b>${monatLabel(stundenMonat)}</b>
@@ -4210,12 +4401,14 @@ async function renderStunden() {
       <div class="stat"><b>${s.urlaub}<small> / ${s.krank}</small></b><span>Urlaub / Krank</span></div>
     </div>
     ${weeks.length ? weeks.map((w) => `
-      <div class="month"><span>KW ${w.kw}</span><span>${formatHours(w.items.reduce((a, e) => a + (stundenOf(e) || 0), 0))}</span></div>
-      <div class="card-list">${w.items.map(card).join('')}</div>`).join('')
-    : '<p class="hint" style="text-align:center;margin:28px 0">Für diesen Monat ist noch nichts eingetragen.</p>'}
-    ${list.length ? `<button class="btn soft block" id="stunden-pdf" style="margin-top:18px">${ICON.share} Monat als PDF teilen</button>` : ''}
+      <div class="month"><span>KW ${w.kw}</span><span>${formatHours(w.tage.reduce((a, t) => a + t.items.reduce((b, e) => b + (stundenOf(e) || 0), 0), 0))}</span></div>
+      <div class="card-list">${w.tage.map(card).join('')}</div>`).join('')
+    : `<p class="hint" style="text-align:center;margin:28px 0">${buero ? 'Für diesen Monat ist noch nichts eingetragen.' : 'Für diesen Monat gibt es noch keinen Tagesbericht.'}</p>`}
+    <button class="btn soft block" id="abwesend" style="margin-top:18px">${ICON.plus} ${buero ? 'Stunden eintragen (Büro)' : 'Urlaub, Krank, Berufsschule eintragen'}</button>
+    <button class="btn soft block" id="stunden-sum" style="margin-top:10px">${ICON.doc} Zusammenfassung</button>
+    ${list.length ? `<button class="btn soft block" id="stunden-pdf" style="margin-top:10px">${ICON.share} Stundennachweis als PDF</button>` : ''}
     ${isAdmin() ? `<button class="btn soft block" id="stunden-alle-pdf" style="margin-top:10px">${ICON.doc} Alle Mitarbeiter ${monatLabel(stundenMonat)} als PDF</button>` : ''}
-    <button class="fab" id="stunde-neu">${ICON.plus}<span>Stunden eintragen</span></button>`;
+    <a class="fab" href="#/neu-tb">${ICON.plus}<span>Neuer Tagesbericht</span></a>`;
 
   ansichtUmschalterBinden();
   $('#who-btn').onclick = () => {
@@ -4224,28 +4417,36 @@ async function renderStunden() {
   };
   $('#m-prev').onclick = () => { stundenMonat = shiftMonth(stundenMonat, -1); renderStunden(); };
   $('#m-next').onclick = () => { stundenMonat = shiftMonth(stundenMonat, 1); renderStunden(); };
-  $('#stunde-neu').onclick = async () => {
-    // Neuer Eintrag: Art, Baustelle und Art der Arbeit werden aktiv gewählt; Zeiten stehen auf dem
-    // üblichen Arbeitstag 7:00 bis 16:00 und lassen sich ändern.
-    // Büro-Mitarbeiter: Arbeit im Büro ist schon eingestellt.
+  $('#stunden-sum').onclick = () => openZusammenfassung({ art: 'tagesbericht' });
+  // Ohne Tagesbericht nur noch Abwesenheiten (Urlaub, Krank, Feiertag, Berufsschule);
+  // Büro-Personen tragen ihre Arbeitszeit weiter direkt ein.
+  $('#abwesend').onclick = () => {
     const datum = stundenMonat === today().slice(0, 7) ? today() : `${stundenMonat}-01`;
-    const buero = await istBueroPerson(person);
     openStundeEditor(newStunde({
       personId: person.personId || null,
       name: person.name,
       datum,
       typ: buero ? 'arbeit' : '',
-      beginn: '07:00',
-      ende: '16:00',
+      beginn: buero ? '07:00' : '',
+      ende: buero ? '16:00' : '',
       ...(buero ? { baustelle: BUERO, gewerkFrei: BUERO } : {}),
-    }), true, buero);
+    }), true, buero, { nurAbwesenheit: !buero });
   };
   $$('.rcard.stunde').forEach((b) => {
-    b.onclick = () => {
-      const e = list.find((x) => x.id === b.dataset.id);
-      // Einträge von einem anderen Gerät werden beim Speichern auf dieses Gerät übernommen.
+    b.onclick = async () => {
+      const items = list.filter((x) => x.datum === b.dataset.datum);
+      const tb = items.find((x) => x.berichtId);
+      if (tb) {
+        // Tagesbericht öffnen, aus dem die Stunden stammen
+        const r = await db.getReport(tb.berichtId);
+        if (r) { location.hash = `#/tag/${r.datum}${r.fremd && r.erstelltVon ? `/${encodeURIComponent(r.erstelltVon)}` : ''}`; return; }
+        toast(`Diese Stunden stammen aus dem Tagesbericht von ${tb.erstelltVon || 'einem anderen Handy'}. Ändern kann sie, wer den Bericht geschrieben hat, oder der Administrator.`, 5000);
+        return;
+      }
+      // alte Einträge und Abwesenheiten wie bisher bearbeiten
+      const e = items[0];
       const { fremd, ...eintrag } = structuredClone(e);
-      istBueroPerson(person).then((buero) => openStundeEditor(eintrag, false, buero));
+      openStundeEditor(eintrag, false, buero, { nurAbwesenheit: !buero && !hatZeiten(e.typ) });
     };
   });
   const pdfBtn = $('#stunden-pdf');
@@ -4972,12 +5173,13 @@ async function istBueroPerson(person) {
   return Boolean(p) && kategorieOf(p) === BUERO;
 }
 
-function openStundeEditor(e, isNew, buero = false) {
+function openStundeEditor(e, isNew, buero = false, { nurAbwesenheit = false } = {}) {
   const origMonth = isNew ? null : { ...e };
   const { sheet, close } = openSheet(`
-    <h2>${isNew ? 'Stunden eintragen' : 'Eintrag bearbeiten'}</h2>
+    <h2>${isNew ? (nurAbwesenheit ? 'Abwesenheit eintragen' : 'Stunden eintragen') : 'Eintrag bearbeiten'}</h2>
+    ${nurAbwesenheit ? '<p class="hint" style="margin:-6px 0 12px">Arbeitsstunden entstehen aus dem Tagesbericht.</p>' : ''}
     <label class="field"><span>Datum</span><input type="date" id="st-datum" value="${esc(e.datum)}"></label>
-    <div class="chips" id="st-typ" style="margin-bottom:14px">${TYPEN.map((t) =>
+    <div class="chips" id="st-typ" style="margin-bottom:14px">${TYPEN.filter((t) => !nurAbwesenheit || t.id !== 'arbeit').map((t) =>
       `<button type="button" class="chip" data-typ="${t.id}" aria-pressed="${e.typ === t.id}">${t.label}</button>`).join('')}</div>
     <div id="st-zeit">
       <div class="field"><span>Baustelle</span><button type="button" class="site-pick" id="st-site"></button></div>

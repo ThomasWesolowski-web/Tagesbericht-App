@@ -12,7 +12,7 @@ import { zahlText, einheitText, mengeText } from './verbrauch.js';
 import { bedenkenBrief } from './bedenken.js';
 
 let loading;
-function loadJsPdf() {
+export function loadJsPdf() {
   if (window.jspdf) return Promise.resolve(window.jspdf);
   loading ||= new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -47,7 +47,7 @@ export function pdfText(t) {
 }
 
 // jsPDF-Dokument, dessen Text-Funktionen nur noch darstellbare Zeichen bekommen.
-function neuesPdf(jsPDF) {
+export function neuesPdf(jsPDF) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   for (const f of ['text', 'splitTextToSize', 'getTextWidth']) {
     const orig = doc[f].bind(doc);
@@ -103,7 +103,7 @@ const SOFT = [246, 243, 238];
 
 // Briefkopf: Schrift als echte Schrift (scharf), nur die Pinselfläche ist ein Bild.
 // Gibt die y-Position unter dem Briefkopf zurück.
-async function briefkopf(doc, { W, M, font, color }) {
+export async function briefkopf(doc, { W, M, font, color }) {
   const KH = 40; // Höhe des Briefkopfs in mm
   const top = 6;
   const k = KH / LOGO_PX.h; // mm pro Pixel der Vorlage
@@ -160,7 +160,7 @@ function reportLabel(r) {
 }
 
 // Fußzeile mit Seitenzahl; ranges: [{ von, bis, text }]
-function fusszeilen(doc, ranges) {
+export function fusszeilen(doc, ranges) {
   const W = 210;
   const H = 297;
   const M = 16;
@@ -815,16 +815,16 @@ async function bedenkenSeite(doc, r, files, author, { y, W, M, CW, BOTTOM, font,
 
 // Monatlicher Stundennachweis eines Mitarbeiters, immer auf genau einer Seite
 // (Zeilenhöhe und Schrift werden an die Anzahl der Zeilen angepasst).
-export async function buildStundenPdf(name, ym, entries) {
+export async function buildStundenPdf(name, ym, entries, opts = {}) {
   const { jsPDF } = await loadJsPdf();
   const doc = neuesPdf(jsPDF);
-  await stundenSeite(doc, name, ym, entries);
+  await stundenSeite(doc, name, ym, entries, opts);
   doc.setProperties({ title: `Stundennachweis ${monatLabel(ym)} ${name}` });
   return doc.output('blob');
 }
 
 // Eine Seite Stundennachweis (auch für das Monats-PDF aller Mitarbeiter)
-async function stundenSeite(doc, name, ym, entries) {
+async function stundenSeite(doc, name, ym, entries, { proTag = true } = {}) {
   const W = 210;
   const H = 297;
   const M = 16;
@@ -850,10 +850,28 @@ async function stundenSeite(doc, name, ym, entries) {
   let woche = null;
   let wocheH = 0;
   const wocheZeile = () => {
-    if (woche != null) zeilen.push({ cells: ['', '', `Summe KW ${woche}`, '', '', '', formatHours(wocheH)], bold: true, fill: [237, 245, 237] });
+    if (woche != null) zeilen.push({ cells: proTag ? ['', '', `Summe KW ${woche}`, formatHours(wocheH)] : ['', '', `Summe KW ${woche}`, '', '', '', formatHours(wocheH)], bold: true, fill: [237, 245, 237] });
   };
   if (!list.length) zeilen.push({ cells: ['', 'Keine Einträge'] });
-  for (const e of list) {
+  // Pro Tag nur eine Zeile mit den Gesamtstunden (Baustellen des Tages zusammengefasst)
+  if (proTag) {
+    const tage = new Map();
+    for (const e of list) {
+      const t = tage.get(e.datum) || { datum: e.datum, typ: e.typ, baustellen: [], h: 0, mitZeit: false };
+      if (hatZeiten(e.typ)) { t.typ = e.typ; t.mitZeit = true; t.h += stundenOf(e) || 0; }
+      const b = hatZeiten(e.typ) ? e.baustelle : e.notiz;
+      if (b && !t.baustellen.includes(b)) t.baustellen.push(b);
+      tage.set(e.datum, t);
+    }
+    for (const t of tage.values()) {
+      const w = kw(t.datum);
+      if (woche != null && w !== woche) { wocheZeile(); wocheH = 0; }
+      woche = w;
+      wocheH += t.h;
+      zeilen.push({ cells: [`${weekday(t.datum).slice(0, 2)} ${formatDate(t.datum).slice(0, 6)}`, typLabel(t.typ), t.baustellen.join(' + '), t.mitZeit ? formatHours(t.h) : ''] });
+    }
+  }
+  for (const e of proTag ? [] : list) {
     const w = kw(e.datum);
     if (woche != null && w !== woche) { wocheZeile(); wocheH = 0; }
     woche = w;
@@ -893,7 +911,9 @@ async function stundenSeite(doc, name, ym, entries) {
   const fs = Math.min(9.5, rowH * 1.45);
   const base = rowH * 0.7; // Abstand Zeilenoberkante → Schriftlinie
 
-  const cols = [
+  const cols = proTag ? [
+    { label: 'Datum', w: 26 }, { label: 'Art', w: 24 }, { label: 'Baustellen', w: CW - 26 - 24 - 30 }, { label: 'Stunden', w: 30, align: 'right' },
+  ] : [
     { label: 'Datum', w: 26 }, { label: 'Art', w: 24 }, { label: 'Baustelle / Notiz', w: 60 },
     { label: 'Beginn', w: 16 }, { label: 'Ende', w: 16 }, { label: 'Pause', w: 16 }, { label: 'Stunden', w: 20, align: 'right' },
   ];
@@ -1001,7 +1021,7 @@ export function sammelPdfName(titel, von, bis) {
 
 // Mehrere Berichte in einem PDF: Übersicht, Stunden nach Kategorie, Maschinen,
 // Materialliste und danach alle Einzelberichte. items: [{ r, files }]
-export async function buildSammelPdf({ titel, von, bis, items, author }) {
+export async function buildSammelPdf({ titel, von, bis, items, author, tagesbericht = false }) {
   const { jsPDF } = await loadJsPdf();
   const doc = neuesPdf(jsPDF);
   const W = 210;
@@ -1021,8 +1041,9 @@ export async function buildSammelPdf({ titel, von, bis, items, author }) {
 
   y += 10;
   font('bold', 20); color(INK);
-  doc.text(doc.splitTextToSize(`Zusammenfassung – ${titel}`, CW), M, y);
-  y += 7 * doc.splitTextToSize(`Zusammenfassung – ${titel}`, CW).length;
+  const kopf = tagesbericht ? `Tagesbericht – ${titel}` : `Zusammenfassung – ${titel}`;
+  doc.text(doc.splitTextToSize(kopf, CW), M, y);
+  y += 7 * doc.splitTextToSize(kopf, CW).length;
   font('normal', 10.5); color(MUTED);
   const arten = [nT ? `${nT} ${nT === 1 ? 'Tagesbericht' : 'Tagesberichte'}` : '', nR ? `${nR} ${nR === 1 ? 'Rapport' : 'Rapporte'}` : ''].filter(Boolean).join(', ');
   const seiteHinweis = { page: doc.getNumberOfPages(), y };
@@ -1092,8 +1113,38 @@ export async function buildSammelPdf({ titel, von, bis, items, author }) {
     return mehrereBaustellen ? [...base, r.baustelle, crew, kurz, formatHours(h || null)] : [...base, crew, kurz, formatHours(h || null)];
   });
   rows.push(mehrereBaustellen ? ['Gesamt', '', '', '', '', formatHours(gesamt)] : ['Gesamt', '', '', '', formatHours(gesamt)]);
-  heading('Übersicht', 30);
+  heading(tagesbericht ? 'Baustellen an diesem Tag' : 'Übersicht', 30);
   table(cols, rows, { boldLast: true });
+
+  // Rapportstunden aus Tagesberichten getrennt: je Baustelle normale Stunden / Rapport, dann jede Rapport-Arbeit
+  const mitRapport = list.filter(({ r }) => r.art !== 'rapport' && rapportPostenOf(r).length);
+  if (mitRapport.length) {
+    const jeBaustelle = new Map();
+    for (const { r } of list) {
+      if (r.art === 'rapport') continue;
+      const k = r.baustelle || 'Ohne Baustelle';
+      const x = jeBaustelle.get(k) || { gesamt: 0, rapport: 0 };
+      x.gesamt += workedHours(r) || 0;
+      x.rapport += rapportStunden(r) || 0;
+      jeBaustelle.set(k, x);
+    }
+    const bRows = [...jeBaustelle].map(([k, x]) => [k, formatHours(Math.max(0, x.gesamt - x.rapport)), formatHours(x.rapport || null), formatHours(x.gesamt)]);
+    const sum = [...jeBaustelle.values()].reduce((a, x) => ({ gesamt: a.gesamt + x.gesamt, rapport: a.rapport + x.rapport }), { gesamt: 0, rapport: 0 });
+    bRows.push(['Gesamt', formatHours(Math.max(0, sum.gesamt - sum.rapport)), formatHours(sum.rapport), formatHours(sum.gesamt)]);
+    heading('Rapportstunden (Regie, getrennt abzurechnen)', 30);
+    table([{ label: 'Baustelle', w: CW - 84 }, { label: 'Normal (Auftrag)', w: 30, align: 'right' }, { label: 'Rapport', w: 26, align: 'right' }, { label: 'Gesamt', w: 28, align: 'right' }], bRows, { boldLast: true });
+    const pRows = [];
+    for (const { r } of mitRapport) {
+      for (const p of rapportPostenOf(r)) {
+        pRows.push([formatDate(r.datum).slice(0, 6) + formatDate(r.datum).slice(8), ...(mehrereBaustellen ? [r.baustelle] : []), p.name || '', p.arbeit || '', formatHours(zahl(p.stunden) || null)]);
+      }
+    }
+    if (pRows.length) {
+      table(mehrereBaustellen
+        ? [{ label: 'Datum', w: 18 }, { label: 'Baustelle', w: 36 }, { label: 'Person', w: 34 }, { label: 'Arbeit als Rapport', w: CW - 108 }, { label: 'Stunden', w: 20, align: 'right' }]
+        : [{ label: 'Datum', w: 18 }, { label: 'Person', w: 40 }, { label: 'Arbeit als Rapport', w: CW - 78 }, { label: 'Stunden', w: 20, align: 'right' }], pRows);
+    }
+  }
 
   // Stunden nach Kategorie und Person
   const kat = new Map();
@@ -1153,7 +1204,7 @@ export async function buildSammelPdf({ titel, von, bis, items, author }) {
   }
 
   const deckblattBis = doc.getNumberOfPages();
-  const ranges = [{ von: 1, bis: deckblattBis, text: `Zusammenfassung ${titel} · ${formatDate(von)} – ${formatDate(bis)}` }];
+  const ranges = [{ von: 1, bis: deckblattBis, text: tagesbericht ? `Tagesbericht ${formatDate(von)}` : `Zusammenfassung ${titel} · ${formatDate(von)} – ${formatDate(bis)}` }];
   for (const { r, files } of list) {
     const start = doc.getNumberOfPages() + 1;
     await drawReport(doc, r, files, author, { neueSeite: true });
@@ -1162,9 +1213,11 @@ export async function buildSammelPdf({ titel, von, bis, items, author }) {
   // Seitenhinweis nachtragen
   doc.setPage(seiteHinweis.page);
   font('normal', 10.5); color(MUTED);
-  doc.text(`${formatDate(von)} bis ${formatDate(bis)} · ${arten} · Einzelberichte ab Seite ${deckblattBis + 1}`, M, seiteHinweis.y);
+  doc.text(tagesbericht
+    ? `${list.length} ${list.length === 1 ? 'Baustelle' : 'Baustellen'} · Einzelheiten je Baustelle ab Seite ${deckblattBis + 1}`
+    : `${formatDate(von)} bis ${formatDate(bis)} · ${arten} · Einzelberichte ab Seite ${deckblattBis + 1}`, M, seiteHinweis.y);
   fusszeilen(doc, ranges);
-  doc.setProperties({ title: `Zusammenfassung ${titel}`, author: author || '' });
+  doc.setProperties({ title: tagesbericht ? `Tagesbericht ${titel}` : `Zusammenfassung ${titel}`, author: author || '' });
   return doc.output('blob');
 }
 

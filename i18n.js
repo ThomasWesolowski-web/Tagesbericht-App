@@ -13,6 +13,49 @@ const ORDER = ['pl', 'ro', 'mk', 'sq'];
 
 // [Deutsch, Polnisch, Rumänisch, Mazedonisch, Albanisch]
 const ROWS = [
+  // Tagesbericht im Reiter Stunden (1.86.0)
+  ['Tagesberichte schreibst du jetzt im Reiter „Stunden“. Daraus entstehen auch die Stunden.',
+    'Raporty dzienne piszesz teraz w zakładce „Godziny”. Z nich powstają też godziny.',
+    'Rapoartele zilnice le scrii acum în fila „Ore”. Din ele rezultă și orele.',
+    'Дневните извештаи сега ги пишуваш во картичката „Часови”. Од нив се добиваат и часовите.',
+    'Raportet ditore tani i shkruan te skeda „Orët”. Prej tyre dalin edhe orët.'],
+  ['Noch keine Rapporte', 'Brak jeszcze raportów', 'Încă nu există rapoarte', 'Сè уште нема рапорти', 'Ende nuk ka raporte'],
+  ['Hier stehen Rapporte und Bedenkenanmeldungen. Tagesberichte schreibst du im Reiter Stunden, daraus entstehen auch die Stunden.',
+    'Tutaj są raporty i zgłoszenia zastrzeżeń. Raporty dzienne piszesz w zakładce Godziny, z nich powstają też godziny.',
+    'Aici sunt rapoartele și notificările de obiecții. Rapoartele zilnice le scrii în fila Ore, din ele rezultă și orele.',
+    'Тука се рапортите и пријавите на приговор. Дневните извештаи ги пишуваш во Часови, од нив се добиваат и часовите.',
+    'Këtu janë raportet dhe njoftimet e kundërshtimit. Raportet ditore i shkruan te Orët, prej tyre dalin edhe orët.'],
+  ['Rapport anlegen', 'Utwórz raport', 'Creează raport', 'Создај рапорт', 'Krijo raport'],
+  ['Tagesbericht im Reiter Stunden', 'Raport dzienny w zakładce Godziny', 'Raport zilnic în fila Ore', 'Дневен извештај во Часови', 'Raport ditor te Orët'],
+  ['Neuer Tagesbericht', 'Nowy raport dzienny', 'Raport zilnic nou', 'Нов дневен извештај', 'Raport ditor i ri'],
+  ['Stunden aus Tagesberichten für', 'Godziny z raportów dziennych dla', 'Ore din rapoartele zilnice pentru', 'Часови од дневните извештаи за', 'Orët nga raportet ditore për'],
+  ['Urlaub, Krank, Berufsschule eintragen', 'Wpisz urlop, chorobę, szkołę zawodową', 'Trece concediu, boală, școală profesională', 'Внеси одмор, боледување, стручно училиште', 'Shëno pushim, sëmundje, shkollë profesionale'],
+  ['Stunden eintragen (Büro)', 'Wpisz godziny (biuro)', 'Trece orele (birou)', 'Внеси часови (канцеларија)', 'Shëno orët (zyrë)'],
+  ['Zusammenfassung', 'Podsumowanie', 'Rezumat', 'Резиме', 'Përmbledhje'],
+  ['Stundennachweis als PDF', 'Ewidencja godzin jako PDF', 'Pontaj ca PDF', 'Евиденција на часови како PDF', 'Lista e orëve si PDF'],
+  ['Für diesen Monat gibt es noch keinen Tagesbericht.', 'W tym miesiącu nie ma jeszcze raportu dziennego.', 'Pentru această lună nu există încă un raport zilnic.', 'За овој месец сè уште нема дневен извештај.', 'Për këtë muaj ende nuk ka raport ditor.'],
+  ['Abwesenheit eintragen', 'Wpisz nieobecność', 'Trece absența', 'Внеси отсуство', 'Shëno mungesën'],
+  ['Arbeitsstunden entstehen aus dem Tagesbericht.', 'Godziny pracy powstają z raportu dziennego.', 'Orele de lucru rezultă din raportul zilnic.', 'Работните часови се добиваат од дневниот извештај.', 'Orët e punës dalin nga raporti ditor.'],
+  ['Weitere Baustelle an diesem Tag', 'Kolejna budowa tego dnia', 'Încă un șantier în această zi', 'Уште едно градилиште тој ден', 'Kantier tjetër në këtë ditë'],
+  ['Stunden an diesem Tag', 'Godziny tego dnia', 'Ore în această zi', 'Часови тој ден', 'Orët në këtë ditë'],
+  ['Daraus entsteht der Stundennachweis jeder Person. Ein eigener Stunden-Eintrag ist nicht nötig.',
+    'Z tego powstaje ewidencja godzin każdej osoby. Osobny wpis godzin nie jest potrzebny.',
+    'Din aceasta rezultă pontajul fiecărei persoane. Nu mai e nevoie de o înregistrare separată a orelor.',
+    'Од ова се добива евиденцијата на часови за секое лице. Посебен внес на часови не е потребен.',
+    'Prej kësaj del lista e orëve për çdo person. Nuk nevojitet regjistrim i veçantë i orëve.'],
+  ['Kein Tagesbericht', 'Brak raportu dziennego', 'Niciun raport zilnic', 'Нема дневен извештај', 'Asnjë raport ditor'],
+  ['Tagesbericht anlegen', 'Utwórz raport dzienny', 'Creează raport zilnic', 'Создај дневен извештај', 'Krijo raport ditor'],
+  ['Art der Arbeit:', 'Rodzaj pracy:', 'Tipul lucrării:', 'Вид на работа:', 'Lloji i punës:'],
+  ['Gemacht:', 'Wykonano:', 'Realizat:', 'Направено:', 'U bë:'],
+  ['Material:', 'Materiał:', 'Material:', 'Материјал:', 'Material:'],
+  ['Rapport:', 'Raport:', 'Raport:', 'Рапорт:', 'Raport:'],
+  ['Bemerkungen:', 'Uwagi:', 'Observații:', 'Забелешки:', 'Shënime:'],
+  ['Noch kein Personal eingetragen.', 'Nie wpisano jeszcze personelu.', 'Încă nu e trecut personal.', 'Сè уште нема внесен персонал.', 'Ende nuk është shënuar personel.'],
+  ['Tagesbericht gespeichert. Die Stunden sind eingetragen.', 'Raport dzienny zapisany. Godziny są wpisane.', 'Raportul zilnic a fost salvat. Orele sunt trecute.', 'Дневниот извештај е зачуван. Часовите се внесени.', 'Raporti ditor u ruajt. Orët janë shënuar.'],
+  ['Stunden-Eintrag', 'Wpis godzin', 'Înregistrare ore', 'Внес на часови', 'Regjistrim orësh'],
+  ['von dir', 'od ciebie', 'de la tine', 'од тебе', 'nga ti'],
+  ['Ältere Tagesberichte', 'Starsze raporty dzienne', 'Rapoarte zilnice mai vechi', 'Постари дневни извештаи', 'Raporte ditore më të vjetra'],
+  ['davon Rapport aus Tagesberichten', 'w tym raport z raportów dziennych', 'din care raport din rapoarte zilnice', 'од тоа рапорт од дневните извештаи', 'prej tyre raport nga raportet ditore'],
   // Speichern am PC (Ablage-Ordner)
   ['Ablage-Ordner am PC', 'Folder zapisu na komputerze', 'Dosar de salvare pe PC', 'Папка за зачувување на компјутерот', 'Dosja e ruajtjes në kompjuter'],
   ['„Speichern“ unter einem PDF oder einer Excel-Datei legt die Datei in diesem Ordner ab, ohne jedes Mal zu fragen. Von dort lässt sie sich in andere Programme übernehmen.',
@@ -917,6 +960,11 @@ function muster(s) {
   if ((m = /^(„.+“) ausgewählt\.$/.exec(s))) return `${m[1]} – ${WORT.ausgewaehlt[lang]}.`;
   if ((m = /^Neues Ereignis: (.+) am (.+)$/.exec(s))) return `${WORT.neuesEreignis[lang]}: ${m[1]} – ${WORT.am[lang]} ${m[2]}`;
   if ((m = /^(\d{1,2}:\d{2}) Uhr$/.exec(s))) return m[1];
+  if ((m = /^Baustelle (\d+)$/.exec(s))) return `${{ pl: 'Budowa', ro: 'Șantier', mk: 'Градилиште', sq: 'Kantier' }[lang]} ${m[1]}`;
+  if ((m = /^Baustelle (\d+) bearbeiten$/.exec(s))) return `${{ pl: 'Edytuj budowę', ro: 'Editează șantierul', mk: 'Уреди градилиште', sq: 'Ndrysho kantierin' }[lang]} ${m[1]}`;
+  if ((m = /^Ältere Tagesberichte \((\d+)\)$/.exec(s))) return `${dict.get('Ältere Tagesberichte')} (${m[1]})`;
+  if ((m = /^(\d+) Baustellen$/.exec(s))) return `${m[1]} ${{ pl: 'budowy', ro: 'șantiere', mk: 'градилишта', sq: 'kantiere' }[lang]}`;
+  if ((m = /^davon (.+) Rapport$/.exec(s))) return `${{ pl: 'w tym', ro: 'din care', mk: 'од тоа', sq: 'prej tyre' }[lang]} ${m[1]} ${{ pl: 'raport', ro: 'raport', mk: 'рапорт', sq: 'raport' }[lang]}`;
   if ((m = /^von (.+)$/.exec(s))) return `${WORT.von[lang]} ${m[1]}`;
   return null;
 }
