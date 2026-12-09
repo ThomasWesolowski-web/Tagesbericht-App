@@ -2,7 +2,7 @@
 
 ## Überblick
 
-Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.83.0**.
+Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.83.1**.
 
 | Was | Wo |
 | --- | --- |
@@ -134,7 +134,7 @@ Baustellen und Personal werden über das Repo auf allen Handys gleich gehalten. 
 
 **Was beim Abgleich im Repo gesichert wird (Stand 1.82.0):** Berichte, Rapporte, Aufmaße mit Positionen und Bedenkenanmeldungen mit allen Fotos, Foto-Aufmaßen, Plan-Markierungen, Unterschriften und PDF; Baustellen, Personal und die Pläne der Baustellen; Stunden; Urlaub, Betriebsurlaub und Ereignisse; beim Administrator auch „Abgerechnet“ und der Zeitplan; seit 1.82.0 auch die Raumaufmaße und die eigenen Material-Systeme. Bewusst nur auf dem Gerät bleiben: der Token (er gehört nie ins Repo), die Einstellungen dieses Handys (Name, Sprache, Ansicht, Administrator-Anmeldung) und ein angefangener neuer Bericht, der noch nicht gespeichert ist. Auf einem neuen Handy also Token und Name eintragen, dann kommt beim ersten Abgleich alles Eigene wieder.
 
-**Abgleich:** Die Wolke oben rechts gleicht sofort ab; mit „Automatisch hochladen“ passiert das nach jeder Änderung von selbst. Hochgeladen werden Berichte (bericht.md, bericht.json, bericht.pdf, Fotos), Stunden und Stammdaten. Zurück aufs Handy kommen beim Admin alle Berichte aller Mitarbeiter (markiert „von Name“), bei Mitarbeitern nur die eigenen, z. B. nach einem Handywechsel. Noch nicht hochgeladene Änderungen auf dem Handy gehen immer vor.
+**Abgleich:** Die Wolke oben rechts gleicht sofort ab; mit „Automatisch hochladen“ passiert das nach jeder Änderung von selbst. Hochgeladen werden Berichte (bericht.md, bericht.json, bericht.pdf, Fotos), Stunden und Stammdaten. Zurück aufs Handy kommen beim Admin alle Berichte aller Mitarbeiter (markiert „von Name“), bei Mitarbeitern nur die eigenen, z. B. nach einem Handywechsel. Noch nicht hochgeladene Änderungen auf dem Handy gehen immer vor. Seit 1.83.1 prüft jedes Handy beim Abgleich außerdem, ob seine als „Hochgeladen“ angezeigten Berichte wirklich im Repo liegen. Fehlt einer, wird er sofort noch einmal hochgeladen. Berichte, die im Repo absichtlich gelöscht wurden (z. B. vom Admin), bleiben gelöscht. Im Bericht gibt es dazu im Menü (drei Punkte) „Erneut hochladen“: schickt diesen Bericht komplett neu ins Repo.
 
 **Zusammenfassung:** Das Dokument-Symbol oben in der Berichtsliste (oder der Knopf auf einer Baustelle) erstellt ein Sammel-PDF: Baustelle, Art (Tagesbericht, Rapport oder beide) und Zeitraum wählen. Es enthält eine Übersicht, Stunden nach Kategorie, Maschinenstunden, eine Materialliste und alle Berichte. Es zählt nur Berichte, die auf diesem Handy liegen; der Admin hat nach dem Abgleich alle. Im selben Fenster führt der Knopf „Materialliste“ zur Materialliste.
 
@@ -182,6 +182,7 @@ Der Admin wird mit einer PIN angemeldet (Einstellungen, „Als Administrator anm
 
 | Datum | Version | Änderung |
 | --- | --- | --- |
+| 09.12.2026 | 1.83.1 | Fehlerbehebung: Berichte, die auf einem Handy als „Hochgeladen“ galten, aber nie im Repo ankamen (und deshalb beim Admin fehlten), werden beim Abgleich erkannt und neu hochgeladen. Neu im Bericht-Menü: „Erneut hochladen“ |
 | 18.11.2026 | 1.83.0 / Raumaufmaß 1.18.0 | Am PC: Knopf „Speichern“ unter PDFs und Excel-Dateien legt sie in einen festen Ablage-Ordner (einmal wählen, unter Einstellungen änderbar); vorher öffnete sich am PC nur das Windows-Freigabe-Menü. Am Handy unverändert |
 | 13.11.2026 | 1.82.0 / Raumaufmaß 1.17.0 | Raumaufmaße und eigene Material-Systeme werden beim Abgleich im Repo gesichert und kommen auf einem neuen Handy wieder; nichts wird überschrieben, was ein anderes Gerät geändert hat |
 | 13.11.2026 | 1.81.1 | Neues App-Symbol für den Home-Bildschirm (Blau-Grün, Kamerablende, MT+-Blatt mit Häkchen und Pfeil), auch als Favicon und rundes Android-Symbol. Auf dem iPhone erscheint es erst, wenn man die App vom Home-Bildschirm entfernt und neu hinzufügt. |

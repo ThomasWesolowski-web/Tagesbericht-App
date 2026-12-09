@@ -948,7 +948,43 @@ export async function pullReports(settings, { alle = false } = {}) {
   }
   for (const p of Object.keys(seen)) if (!blobs.has(p)) delete seen[p];
   localStorage.setItem(GELADEN_KEY, JSON.stringify({ modus, pfade: seen }));
-  return { neu, geaendert, entfernt };
+  const fehlend = tree.truncated ? 0 : await fehlendeNachholen(gh, settings, prefix, blobs);
+  return { neu, geaendert, entfernt, fehlend };
+}
+
+// Selbstprüfung (1.83.1): Ein eigener Bericht gilt auf dem Handy als hochgeladen, seine bericht.json
+// liegt aber nicht im Repo. Dann ist er nie angekommen und wird wieder als offen markiert, damit er
+// gleich noch einmal hochgeladen wird. Stand der Ordner schon einmal im Repo, wurde er absichtlich
+// gelöscht (z. B. vom Administrator) und bleibt weg; das wird pro Pfad nur einmal nachgesehen.
+const GELOESCHT_KEY = 'tagesberichte.imRepoGeloescht';
+
+async function warSchonImRepo(gh, settings, path) {
+  let bekannt = [];
+  try { bekannt = JSON.parse(localStorage.getItem(GELOESCHT_KEY)) || []; } catch { /* leer */ }
+  if (bekannt.includes(path)) return true;
+  const commits = await gh(`/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(settings.branch)}&per_page=1`);
+  const war = Array.isArray(commits) && commits.length > 0;
+  if (war) localStorage.setItem(GELOESCHT_KEY, JSON.stringify([...bekannt, path].slice(-200)));
+  return war;
+}
+
+async function fehlendeNachholen(gh, settings, prefix, blobs) {
+  let n = 0;
+  for (const r of await db.allReports()) {
+    if (r.fremd || r.dirty) continue;
+    const json = (r.remoteFiles || []).find((p) => p.endsWith('/bericht.json'))
+      || (r.remoteDir ? `${prefix}${r.remoteDir}/bericht.json` : null);
+    if (json && !json.startsWith(prefix)) continue; // anderer Ordner eingestellt: nicht anfassen
+    if (json && blobs.has(json)) continue;
+    if (json && await warSchonImRepo(gh, settings, json)) continue;
+    const frisch = await db.getReport(r.id);
+    if (!frisch || frisch.dirty) continue;
+    frisch.dirty = true;
+    frisch.syncError = null;
+    await db.putReport(frisch);
+    n++;
+  }
+  return n;
 }
 
 let running = null;
@@ -1011,22 +1047,27 @@ export function syncAll(settings, onProgress, { alle = false } = {}) {
     } catch (err) {
       raumaufmassError = err.message;
     }
-    const pending = (await db.allReports()).filter((r) => r.dirty);
-    for (const r of pending) {
-      onProgress?.({ report: r, ok, failed, total: pending.length });
-      try {
-        await syncReport(settings, r.id);
-        ok++;
-      } catch (err) {
-        failed++;
-        const fresh = await db.getReport(r.id);
-        if (fresh) {
-          fresh.syncError = err.message;
-          await db.putReport(fresh);
+    let total = 0;
+    const hochladen = async () => {
+      const pending = (await db.allReports()).filter((r) => r.dirty);
+      total += pending.length;
+      for (const r of pending) {
+        onProgress?.({ report: r, ok, failed, total });
+        try {
+          await syncReport(settings, r.id);
+          ok++;
+        } catch (err) {
+          failed++;
+          const fresh = await db.getReport(r.id);
+          if (fresh) {
+            fresh.syncError = err.message;
+            await db.putReport(fresh);
+          }
+          if (err.status === 0 || err.status === 401) break;
         }
-        if (err.status === 0 || err.status === 401) break;
       }
-    }
+    };
+    await hochladen();
     let geladen = null;
     let ladeFehler = null;
     try {
@@ -1034,7 +1075,9 @@ export function syncAll(settings, onProgress, { alle = false } = {}) {
     } catch (err) {
       ladeFehler = err.message;
     }
-    return { ok, failed, total: pending.length, stammdatenChanged, stammdatenError, stundenError, urlaub, urlaubError, abrechnungError, raumaufmass, raumaufmassError, geladen, ladeFehler };
+    // Berichte, die als hochgeladen galten, aber im Repo fehlen, gleich nachschicken.
+    if (geladen?.fehlend) await hochladen();
+    return { ok, failed, total, stammdatenChanged, stammdatenError, stundenError, urlaub, urlaubError, abrechnungError, raumaufmass, raumaufmassError, geladen, ladeFehler };
   })().finally(() => {
     running = null;
   });

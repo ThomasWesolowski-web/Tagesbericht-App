@@ -36,7 +36,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.83.0';
+const APP_VERSION = '1.83.1';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -1360,6 +1360,8 @@ async function renderEditor(id) {
     openMenu([
       { icon: ICON.share, label: 'Als PDF teilen', run: () => shareReport(report) },
       ...(isDraft ? [] : [{ icon: ICON.cloud, label: 'Jetzt hochladen', run: () => (isConfigured(settings) ? runSync(true) : (location.hash = '#/einstellungen')) }]),
+      // Fehlt ein Bericht im Repo, obwohl er hier als hochgeladen gilt: komplett neu schicken (1.83.1).
+      ...(isDraft || report.dirty || !isConfigured(settings) || unsaved ? [] : [{ icon: ICON.sync, label: 'Erneut hochladen', run: () => erneutHochladen(report) }]),
       { icon: ICON.copy, label: 'Neuer Bericht mit diesen Angaben', run: () => duplicate(report) },
       { icon: ICON.trash, label: isDraft ? 'Verwerfen' : (report.art === 'aufmass' ? 'Aufmaß löschen' : 'Bericht löschen'), danger: true, run: () => (isDraft ? cancel() : removeReport(report, true)) },
     ]);
@@ -1939,6 +1941,17 @@ async function sharePdfFile(file, title, extras, { abrechnen = [] } = {}) {
     if (closed) return;
     pages.innerHTML = `<p class="hint" style="text-align:center;margin-top:40px">Vorschau nicht möglich (${esc(err.message)}).<br>Tippe unten auf „Teilen oder speichern“.</p>`;
   }
+}
+
+async function erneutHochladen(report) {
+  const fresh = await db.getReport(report.id);
+  if (!fresh) return;
+  fresh.dirty = true;
+  fresh.syncError = null;
+  await db.putReport(fresh);
+  report.dirty = true;
+  editorHooks?.refresh();
+  await runSync(true);
 }
 
 async function duplicate(report) {

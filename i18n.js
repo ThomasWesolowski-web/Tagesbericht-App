@@ -289,6 +289,7 @@ const ROWS = [
   ['Bericht löschen', 'Usuń raport', 'Șterge raportul', 'Избриши извештај', 'Fshi raportin'],
   ['Neuer Bericht mit diesen Angaben', 'Nowy raport z tymi danymi', 'Raport nou cu aceste date', 'Нов извештај со овие податоци', 'Raport i ri me këto të dhëna'],
   ['Jetzt hochladen', 'Wyślij teraz', 'Trimite acum', 'Испрати сега', 'Dërgo tani'],
+  ['Erneut hochladen', 'Wyślij ponownie', 'Trimite din nou', 'Испрати повторно', 'Dërgo përsëri'],
   ['Was wurde heute gemacht?', 'Co dziś zrobiono?', 'Ce s-a făcut azi?', 'Што е направено денес?', 'Çfarë u bë sot?'],
   ['Verbrauchtes Material, eingesetzte Maschinen …', 'Zużyty materiał, użyte maszyny …', 'Material consumat, utilaje folosite …', 'Потрошен материјал, користени машини …', 'Materiali i përdorur, makineritë …'],
   ['Behinderungen, Mängel, Absprachen, besondere Vorkommnisse …', 'Utrudnienia, usterki, ustalenia, zdarzenia …', 'Impedimente, defecte, înțelegeri, evenimente …', 'Пречки, недостатоци, договори, настани …', 'Pengesa, defekte, marrëveshje, ngjarje …'],
