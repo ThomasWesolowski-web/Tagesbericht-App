@@ -37,7 +37,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.88.1';
+const APP_VERSION = '1.88.2';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -222,7 +222,8 @@ async function route() {
     const tag = neuTb[1] ? (await tagBerichte(neuTb[1]))[0] : null;
     // Seit 1.87.0 schreibt jeder seinen eigenen Tagesbericht: Personal ist nur das angemeldete Konto
     const ich = await ichAlsPerson();
-    if (ich) r.mitarbeiter = [{ ...ich, beginn: tag ? '' : '07:00', ende: tag ? '' : '16:00', pause: '' }];
+    // Vorgabe 07:00–16:00 mit 30 min Pause; bei einer weiteren Baustelle am selben Tag Zeiten leer
+    if (ich) r.mitarbeiter = [{ ...ich, beginn: tag ? '' : '07:00', ende: tag ? '' : '16:00', pause: tag ? '' : 30 }];
     if (tag) Object.assign(r, { wetter: [...(tag.wetter || [])], temperatur: tag.temperatur || '', wetterAuto: tag.wetterAuto || null });
     drafts.set(r.id, r);
     location.replace(`#/bericht/${r.id}`);
@@ -1058,8 +1059,9 @@ async function renderEditor(id) {
   const bedenkenVorbelegen = bedenkenBinden(report, { changed });
   showRapport();
 
-  // Eigener Tagesbericht (ab 1.86.0 angelegt): nur das angemeldete Konto, kein weiteres Personal
-  const nurIch = istTb(report) && report.stundenAusBericht;
+  // Tagesbericht: Mitarbeiter sehen nur das angemeldete Konto und können kein Personal hinzufügen.
+  // Weiteres Personal hinzufügen oder entfernen darf nur der Admin (seit 1.88.2, auch bei älteren Berichten).
+  const nurIch = istTb(report) && !isAdmin();
   const drawCrew = () => {
     const crew = report.mitarbeiter;
     $('#crew').innerHTML = crew.map((e, i) => `
@@ -1068,7 +1070,7 @@ async function renderEditor(id) {
           <div class="avatar">${esc((e.name || '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</div>
           <span><b>${esc(e.name)}</b><small>${esc(kategorieOf(e))}</small></span>
           <b class="crew-hours">${formatHours(entryHours(e))}</b>
-          ${nurIch && crew.length === 1 ? '' : `<button type="button" class="icon-btn crew-remove" aria-label="${esc(e.name)} entfernen">${ICON.x}</button>`}
+          ${nurIch ? '' : `<button type="button" class="icon-btn crew-remove" aria-label="${esc(e.name)} entfernen">${ICON.x}</button>`}
         </div>
         <div class="row three">
           <div class="field"><span>Beginn</span>${zeitWahlHtml('', e.beginn, 'beginn')}</div>
@@ -1077,7 +1079,7 @@ async function renderEditor(id) {
         </div>
       </div>`).join('') + (crew.length > 1
       ? '<button type="button" class="link-btn" id="crew-same">Zeiten der ersten Person für alle übernehmen</button>' : '')
-      + (nurIch && !report.fremd ? `<p class="hint" style="margin:6px 2px 12px">${crew.length ? 'Hier steht nur dein eigener Name. Jeder schreibt seinen eigenen Tagesbericht.' : 'Bitte zuerst unter Einstellungen deinen Namen eintragen.'}</p>`
+      + (nurIch && !report.fremd && crew.length <= 1 ? `<p class="hint" style="margin:6px 2px 12px">${crew.length ? 'Hier steht nur dein eigener Name. Jeder schreibt seinen eigenen Tagesbericht.' : 'Bitte zuerst unter Einstellungen deinen Namen eintragen.'}</p>`
         : crew.length || nurIch ? '' : '<p class="hint" style="margin:0 0 12px">Noch kein Personal ausgewählt.</p>');
     $$('#crew .crew').forEach((el) => {
       const e = crew[Number(el.dataset.i)];
@@ -1110,7 +1112,7 @@ async function renderEditor(id) {
     for (const p of people) {
       report.mitarbeiter.push({
         personId: p.id, name: p.name, kategorie: kategorieOf(p),
-        beginn: first ? first.beginn : '07:00', ende: first ? first.ende : '16:00', pause: first?.pause ?? '',
+        beginn: first ? first.beginn : '07:00', ende: first ? first.ende : '16:00', pause: first ? first.pause : 30,
       });
     }
     sortCrew(report.mitarbeiter);
@@ -4751,8 +4753,10 @@ async function renderStunden() {
       name: person.name,
       datum,
       typ: buero ? 'arbeit' : '',
-      beginn: buero ? '07:00' : '',
-      ende: buero ? '16:00' : '',
+      // Büro: ohne Vorgabe, Zeiten trägt man selbst ein (Tomek 10.12.2026)
+      beginn: '',
+      ende: '',
+      pause: '',
       ...(buero ? { baustelle: BUERO, gewerkFrei: BUERO } : {}),
     }), true, buero, { nurAbwesenheit: !buero });
   };
