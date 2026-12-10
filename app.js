@@ -37,7 +37,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.87.0';
+const APP_VERSION = '1.88.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -4363,54 +4363,154 @@ async function kolonnenStatus(datum, berichte, leute) {
   return tagStatus(berichte, erwartet, autorVon);
 }
 
+// Auswahl in Stunden › Tagesberichte (ab 1.88.0): Baustelle und Zeitraum (Monat, von–bis oder alle)
+const kolonnenFilter = { bs: '', zeitraum: 'monat', von: '', bis: '' };
+
+function kolonnenImZeitraum(datum) {
+  const d = datum || '';
+  if (kolonnenFilter.zeitraum === 'monat') return d.startsWith(kolonnenMonat);
+  if (kolonnenFilter.zeitraum === 'vonbis') return (!kolonnenFilter.von || d >= kolonnenFilter.von) && (!kolonnenFilter.bis || d <= kolonnenFilter.bis);
+  return true;
+}
+
+// Letzter Tag eines Monats „JJJJ-MM“ als „JJJJ-MM-TT“
+function letzterTag(ym) {
+  const [j, m] = ym.split('-').map(Number);
+  return `${ym}-${String(new Date(j, m, 0).getDate()).padStart(2, '0')}`;
+}
+
 async function renderKolonne() {
   appbar.innerHTML = '<h1>Stunden</h1>';
   if (!kolonnenSicht) { location.replace('#/stunden'); return; }
   const leute = await db.allPeople();
   const buero = leute.filter((p) => kategorieOf(p) === BUERO).map((p) => p.name);
-  const alle = (await db.allReports()).filter((r) => istTb(r) && (r.datum || '').startsWith(kolonnenMonat)
-    && !buero.some((n) => gleicherName(n, autorVon(r))));
+  const alleTb = (await db.allReports()).filter((r) => istTb(r) && r.datum && !buero.some((n) => gleicherName(n, autorVon(r))));
+  const sites = await db.allSites();
+  const siteName = (id) => sites.find((x) => x.id === id)?.name || alleTb.find((r) => siteKey(r) === id)?.baustelle || 'Ohne Baustelle';
+  const siteIds = [...new Set(alleTb.map(siteKey).filter(Boolean))].sort((a, b) => siteName(a).localeCompare(siteName(b), 'de'));
+  if (kolonnenFilter.bs && !siteIds.includes(kolonnenFilter.bs)) kolonnenFilter.bs = '';
+  const f = kolonnenFilter;
+  const bs = f.bs;
+  const alle = alleTb.filter((r) => kolonnenImZeitraum(r.datum) && (!bs || siteKey(r) === bs));
   const tage = [...new Set(alle.map((r) => r.datum))].sort().reverse();
   const heute = today();
   const karten = [];
   for (const datum of tage) {
     const berichte = alle.filter((r) => r.datum === datum);
-    const st = await kolonnenStatus(datum, berichte, leute);
     const z = zusammenfuegen(berichte, autorVon);
     const h = berichte.reduce((a, r) => a + (workedHours(r) || 0), 0);
-    const n = st.autoren.length;
-    const sub = st.vollstaendig
-      ? `${n} ${n === 1 ? 'Bericht' : 'Berichte'} · ${z.map((x) => x.baustelle || 'Ohne Baustelle').join(' + ')}`
-      : `${n} von ${n + st.fehlen.length} Berichten da · fehlt noch: ${st.fehlen.map((p) => p.name).join(', ')}`;
-    const pill = st.vollstaendig ? '<span class="pill ok">Zusammengefügt</span>'
-      : datum >= heute ? '<span class="pill pending">Wartet</span>' : '<span class="pill error">Unvollständig</span>';
     const pers = new Set(berichte.flatMap((r) => crewOf(r).map((e) => (e.name || '').toLowerCase()))).size;
+    let sub;
+    let pill = '';
+    if (bs) {
+      // Eine Baustelle: wer an dem Tag dort geschrieben hat, ohne „fehlt noch“ (das gilt für den ganzen Tag)
+      const autoren = [...new Set(berichte.map((r) => autorVon(r)).filter(Boolean))];
+      sub = `${siteName(bs)} · ${autoren.join(', ') || `${berichte.length} ${berichte.length === 1 ? 'Bericht' : 'Berichte'}`}`;
+    } else {
+      const st = await kolonnenStatus(datum, berichte, leute);
+      const n = st.autoren.length;
+      sub = st.vollstaendig
+        ? `${n} ${n === 1 ? 'Bericht' : 'Berichte'} · ${z.map((x) => x.baustelle || 'Ohne Baustelle').join(' + ')}`
+        : `${n} von ${n + st.fehlen.length} Berichten da · fehlt noch: ${st.fehlen.map((p) => p.name).join(', ')}`;
+      pill = st.vollstaendig ? '<span class="pill ok">Zusammengefügt</span>'
+        : datum >= heute ? '<span class="pill pending">Wartet</span>' : '<span class="pill error">Unvollständig</span>';
+    }
     karten.push({ datum, html: `<a class="rcard stunde" href="#/kolonne/${datum}">
       <div class="date"><b>${Number(datum.slice(8))}</b><span>${weekday(datum).slice(0, 2)}</span></div>
       <div class="body"><div class="title">Tagesbericht ${esc(weekday(datum))}</div><div class="preview">${esc(sub)}</div>
       <div class="meta">${pill}<span>${pers} ${pers === 1 ? 'Person' : 'Personen'}</span></div></div>
       <div class="hours">${formatHours(h)}</div></a>` });
   }
-  const wochen = [];
+  // Gruppen: im Monat nach Kalenderwoche, sonst nach Monat
+  const gruppen = [];
   for (const k of karten) {
-    const w = kw(k.datum);
-    if (!wochen.length || wochen[wochen.length - 1].kw !== w) wochen.push({ kw: w, karten: [] });
-    wochen[wochen.length - 1].karten.push(k);
+    const g = f.zeitraum === 'monat' ? `KW ${kw(k.datum)}` : monatLabel(k.datum.slice(0, 7));
+    if (!gruppen.length || gruppen[gruppen.length - 1].g !== g) gruppen.push({ g, karten: [] });
+    gruppen[gruppen.length - 1].karten.push(k);
   }
+  const summeH = alle.reduce((a, r) => a + (workedHours(r) || 0), 0);
+  const leer = f.zeitraum === 'monat' && !bs
+    ? `Für diesen Monat gibt es noch keinen Tagesbericht.${isAdmin() ? '' : ' Tippe oben rechts in „Berichte“ auf Abgleichen, um die Berichte der Kollegen zu holen.'}`
+    : 'Keine Tagesberichte in dieser Auswahl.';
   view.innerHTML = `
     ${ansichtUmschalter('tagesberichte')}
-    <p class="hint" style="margin:0 2px 12px">Ein Tagesbericht pro Tag, zusammengefügt aus den Berichten aller Mitarbeiter (ohne Büro).</p>
-    <div class="month-nav">
+    <div class="kol-filter">
+      <label class="field"><span>Baustelle</span><select id="kf-bs">
+        <option value="">Alle Baustellen</option>
+        ${siteIds.map((id) => `<option value="${esc(id)}" ${id === bs ? 'selected' : ''}>${esc(siteName(id))}</option>`).join('')}
+      </select></label>
+      <div class="field"><span>Zeitraum</span><div class="seg three" id="kf-zeit" role="radiogroup" aria-label="Zeitraum">
+        <button type="button" role="radio" data-z="monat" aria-checked="${f.zeitraum === 'monat'}">Monat</button>
+        <button type="button" role="radio" data-z="vonbis" aria-checked="${f.zeitraum === 'vonbis'}">Von – bis</button>
+        <button type="button" role="radio" data-z="alle" aria-checked="${f.zeitraum === 'alle'}">Alle</button>
+      </div></div>
+      ${f.zeitraum === 'vonbis' ? `<div class="row">
+        <label class="field"><span>Von</span><input type="date" id="kf-von" value="${esc(f.von)}"></label>
+        <label class="field"><span>Bis</span><input type="date" id="kf-bis" value="${esc(f.bis)}"></label>
+      </div>` : ''}
+    </div>
+    <p class="hint" style="margin:0 2px 12px">${bs ? `Nur Tagesberichte der Baustelle ${esc(siteName(bs))}.` : 'Ein Tagesbericht pro Tag, zusammengefügt aus den Berichten aller Mitarbeiter (ohne Büro).'}</p>
+    ${f.zeitraum === 'monat' ? `<div class="month-nav">
       <button class="icon-btn" id="m-prev" aria-label="Vorheriger Monat">${ICON.back}</button>
       <b>${monatLabel(kolonnenMonat)}</b>
       <button class="icon-btn" id="m-next" aria-label="Nächster Monat"><span class="flip">${ICON.back}</span></button>
-    </div>
-    ${wochen.length ? wochen.map((w) => `<div class="month"><span>KW ${w.kw}</span><span>${w.karten.length} ${w.karten.length === 1 ? 'Tag' : 'Tage'}</span></div>
+    </div>` : ''}
+    ${tage.length ? `<div class="crew-sum kol-summe"><div class="kv total"><span>${tage.length} ${tage.length === 1 ? 'Tag' : 'Tage'}</span><b>${formatHours(summeH)}</b></div></div>
+      <button class="btn soft block" id="kf-pdf" style="margin:0 0 14px">${ICON.share} Auswahl als PDF</button>` : ''}
+    ${gruppen.length ? gruppen.map((w) => `<div class="month"><span>${esc(w.g)}</span><span>${w.karten.length} ${w.karten.length === 1 ? 'Tag' : 'Tage'}</span></div>
       <div class="card-list">${w.karten.map((k) => k.html).join('')}</div>`).join('')
-    : `<p class="hint" style="text-align:center;margin:28px 0">Für diesen Monat gibt es noch keinen Tagesbericht.${isAdmin() ? '' : ' Tippe oben rechts in „Berichte“ auf Abgleichen, um die Berichte der Kollegen zu holen.'}</p>`}`;
+    : `<p class="hint" style="text-align:center;margin:28px 0">${leer}</p>`}`;
   ansichtUmschalterBinden();
-  $('#m-prev').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, -1); renderKolonne(); };
-  $('#m-next').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, 1); renderKolonne(); };
+  $('#kf-bs').onchange = (e) => { kolonnenFilter.bs = e.target.value; renderKolonne(); };
+  $$('#kf-zeit button').forEach((b) => {
+    b.onclick = () => {
+      if (b.dataset.z === 'vonbis' && !kolonnenFilter.von && !kolonnenFilter.bis) {
+        kolonnenFilter.von = `${kolonnenMonat}-01`;
+        kolonnenFilter.bis = letzterTag(kolonnenMonat);
+      }
+      kolonnenFilter.zeitraum = b.dataset.z;
+      renderKolonne();
+    };
+  });
+  if ($('#kf-von')) {
+    $('#kf-von').onchange = (e) => { kolonnenFilter.von = e.target.value; renderKolonne(); };
+    $('#kf-bis').onchange = (e) => { kolonnenFilter.bis = e.target.value; renderKolonne(); };
+  }
+  if ($('#m-prev')) {
+    $('#m-prev').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, -1); renderKolonne(); };
+    $('#m-next').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, 1); renderKolonne(); };
+  }
+  if ($('#kf-pdf')) {
+    $('#kf-pdf').onclick = async () => {
+      toast('PDF wird erstellt …', 15000);
+      let file;
+      try {
+        const items = [];
+        for (const datum of [...tage].reverse()) {
+          const berichte = alle.filter((r) => r.datum === datum);
+          const files = await Promise.all(berichte.map((r) => db.filesFor(r.id)));
+          for (const z of zusammenfuegen(berichte, autorVon)) {
+            items.push({ r: z, files: z.berichtIds.flatMap((id) => files[berichte.findIndex((r) => r.id === id)] || []) });
+          }
+        }
+        const von = tage[tage.length - 1];
+        const bis = tage[0];
+        const autoren = [...new Set(alle.map((r) => autorVon(r)).filter(Boolean))];
+        // Ein Tag: wie der zusammengefügte Tagesbericht; mehrere Tage: Zusammenfassung (Zeitraum steht darunter)
+        const einTag = von === bis;
+        const blob = await buildSammelPdf({
+          titel: einTag ? `${bs ? `${siteName(bs)}, ` : ''}${weekday(von)}, ${formatDate(von)}` : `Tagesberichte ${bs ? siteName(bs) : 'alle Baustellen'}`,
+          von, bis, items, author: autoren.join(', '), tagesbericht: einTag,
+        });
+        file = new File([blob], `Tagesberichte_${bs ? `${slug(siteName(bs))}_` : ''}${von}_bis_${bis}.pdf`, { type: 'application/pdf' });
+      } catch (err) {
+        toast(`PDF konnte nicht erstellt werden: ${err.message}`, 4000);
+        return;
+      }
+      hideToast();
+      await sharePdfFile(file, 'Tagesberichte', []);
+    };
+  }
 }
 
 async function renderKolonnenTag(datum) {
@@ -4420,13 +4520,16 @@ async function renderKolonnenTag(datum) {
   $('#back').onclick = () => (location.hash = '#/tagesberichte');
   if (!kolonnenSicht) { location.replace('#/stunden'); return; }
   const leute = await db.allPeople();
-  const berichte = await kolonnenBerichte(datum, leute);
+  const tagAlle = await kolonnenBerichte(datum, leute);
+  // Ist in der Liste eine Baustelle gewählt, zeigt der Tag nur diese Baustelle
+  const nurBs = kolonnenFilter.bs && tagAlle.some((r) => siteKey(r) === kolonnenFilter.bs) ? kolonnenFilter.bs : '';
+  const berichte = nurBs ? tagAlle.filter((r) => siteKey(r) === nurBs) : tagAlle;
   if (!berichte.length) {
     view.innerHTML = `<div class="empty"><h2>Kein Tagesbericht</h2><p>Für ${formatDate(datum)} gibt es auf diesem Handy noch keinen Tagesbericht.</p></div>`;
     $('#tag-pdf').hidden = true;
     return;
   }
-  const st = await kolonnenStatus(datum, berichte, leute);
+  const st = await kolonnenStatus(datum, tagAlle, leute);
   const teile = zusammenfuegen(berichte, autorVon);
   const files = await Promise.all(berichte.map((r) => db.filesFor(r.id)));
   const filesVon = (z) => z.berichtIds.flatMap((id) => files[berichte.findIndex((r) => r.id === id)] || []);
@@ -4472,6 +4575,7 @@ async function renderKolonnenTag(datum) {
   view.innerHTML = `
     <div class="crew-sum kol-status">${st.vollstaendig ? '<span class="pill ok">Zusammengefügt</span>' : datum >= today() ? '<span class="pill pending">Wartet</span>' : '<span class="pill error">Unvollständig</span>'}
       <span>${st.vollstaendig ? `Alle haben ihren Bericht geschrieben: ${esc(st.autoren.join(', '))}.` : `${n} von ${n + st.fehlen.length} Berichten da. Fehlt noch: ${esc(st.fehlen.map((p) => p.name).join(', '))}.`}</span></div>
+    ${nurBs ? `<p class="hint kol-nur-bs">Nur Baustelle <b>${esc(berichte[0].baustelle || 'Ohne Baustelle')}</b> (Auswahl in der Liste). <button type="button" class="link-btn" id="kol-alle">Alle Baustellen zeigen</button></p>` : ''}
     ${wetterText ? `<div class="tag-wetter">${esc(wetterText)}</div>` : ''}
     ${teile.map(block).join('')}
     <section class="section">
@@ -4494,7 +4598,7 @@ async function renderKolonnenTag(datum) {
       const blob = await buildSammelPdf({
         titel: `${weekday(datum)}, ${formatDate(datum)}`, von: datum, bis: datum, items, author: st.autoren.join(', '), tagesbericht: true,
       });
-      file = new File([blob], `Tagesbericht_${datum}_alle.pdf`, { type: 'application/pdf' });
+      file = new File([blob], `Tagesbericht_${datum}_${nurBs ? slug(berichte[0].baustelle || '') : 'alle'}.pdf`, { type: 'application/pdf' });
     } catch (err) {
       toast(`PDF konnte nicht erstellt werden: ${err.message}`, 4000);
       return;
@@ -4504,6 +4608,7 @@ async function renderKolonnenTag(datum) {
   };
   $('#tag-pdf').onclick = pdf;
   $('#kol-pdf').onclick = pdf;
+  if ($('#kol-alle')) $('#kol-alle').onclick = () => { kolonnenFilter.bs = ''; renderKolonnenTag(datum); };
 }
 
 async function renderStunden() {

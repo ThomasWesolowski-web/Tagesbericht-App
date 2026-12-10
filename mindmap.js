@@ -29,6 +29,7 @@ const AESTE = [
     ['Mein Tagesbericht', 'Jeder schreibt seinen eigenen; mehrere Baustellen pro Tag, je Baustelle Zeiten, Arbeit, Material'],
     ['Stunden aus dem Tagesbericht', 'Die eigenen Stunden entstehen automatisch'],
     ['Tagesberichte zusammengefügt', 'Ein Bericht pro Tag aus allen Mitarbeitern, zeigt wer noch fehlt', 'Admin'],
+    ['Tagesberichte auswählen', 'Nach Baustelle und Zeitraum (Monat, von–bis, alle), Auswahl als PDF', 'Admin'],
     ['Urlaub, Krank, Berufsschule', 'Weiter als eigener Eintrag'],
     ['Zusammenfassung', 'Rapportstunden je Baustelle getrennt'],
     ['Auf allen Geräten gleich', 'Abgleich nach letzter Änderung'],

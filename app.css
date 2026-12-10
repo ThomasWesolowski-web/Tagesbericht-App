@@ -1142,3 +1142,6 @@ a.banner.tb-hinweis svg { color: var(--accent); }
 .kol-einzeln .chip { text-decoration: none; font-size: .8rem; }
 a.rcard { text-decoration: none; color: inherit; }
 #st-ansicht.three { margin-bottom: 14px; }
+.kol-filter .row { margin-top: 0; }
+.kol-summe .kv.total { border: 0; margin: 0; padding-top: 0; }
+.kol-nur-bs { margin: 0 2px 12px; }
