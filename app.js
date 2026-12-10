@@ -37,7 +37,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.88.1';
+const APP_VERSION = '1.88.2';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -1058,8 +1058,9 @@ async function renderEditor(id) {
   const bedenkenVorbelegen = bedenkenBinden(report, { changed });
   showRapport();
 
-  // Eigener Tagesbericht (ab 1.86.0 angelegt): nur das angemeldete Konto, kein weiteres Personal
-  const nurIch = istTb(report) && report.stundenAusBericht;
+  // Tagesbericht: Mitarbeiter sehen nur das angemeldete Konto und können kein Personal hinzufügen.
+  // Weiteres Personal hinzufügen oder entfernen darf nur der Admin (seit 1.88.2, auch bei älteren Berichten).
+  const nurIch = istTb(report) && !isAdmin();
   const drawCrew = () => {
     const crew = report.mitarbeiter;
     $('#crew').innerHTML = crew.map((e, i) => `
@@ -1068,7 +1069,7 @@ async function renderEditor(id) {
           <div class="avatar">${esc((e.name || '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</div>
           <span><b>${esc(e.name)}</b><small>${esc(kategorieOf(e))}</small></span>
           <b class="crew-hours">${formatHours(entryHours(e))}</b>
-          ${nurIch && crew.length === 1 ? '' : `<button type="button" class="icon-btn crew-remove" aria-label="${esc(e.name)} entfernen">${ICON.x}</button>`}
+          ${nurIch ? '' : `<button type="button" class="icon-btn crew-remove" aria-label="${esc(e.name)} entfernen">${ICON.x}</button>`}
         </div>
         <div class="row three">
           <div class="field"><span>Beginn</span>${zeitWahlHtml('', e.beginn, 'beginn')}</div>
@@ -1077,7 +1078,7 @@ async function renderEditor(id) {
         </div>
       </div>`).join('') + (crew.length > 1
       ? '<button type="button" class="link-btn" id="crew-same">Zeiten der ersten Person für alle übernehmen</button>' : '')
-      + (nurIch && !report.fremd ? `<p class="hint" style="margin:6px 2px 12px">${crew.length ? 'Hier steht nur dein eigener Name. Jeder schreibt seinen eigenen Tagesbericht.' : 'Bitte zuerst unter Einstellungen deinen Namen eintragen.'}</p>`
+      + (nurIch && !report.fremd && crew.length <= 1 ? `<p class="hint" style="margin:6px 2px 12px">${crew.length ? 'Hier steht nur dein eigener Name. Jeder schreibt seinen eigenen Tagesbericht.' : 'Bitte zuerst unter Einstellungen deinen Namen eintragen.'}</p>`
         : crew.length || nurIch ? '' : '<p class="hint" style="margin:0 0 12px">Noch kein Personal ausgewählt.</p>');
     $$('#crew .crew').forEach((el) => {
       const e = crew[Number(el.dataset.i)];
