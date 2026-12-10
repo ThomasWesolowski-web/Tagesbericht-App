@@ -4753,9 +4753,10 @@ async function renderStunden() {
       name: person.name,
       datum,
       typ: buero ? 'arbeit' : '',
-      beginn: buero ? '07:00' : '',
-      ende: buero ? '16:00' : '',
-      pause: buero ? 30 : '',
+      // Büro: ohne Vorgabe, Zeiten trägt man selbst ein (Tomek 10.12.2026)
+      beginn: '',
+      ende: '',
+      pause: '',
       ...(buero ? { baustelle: BUERO, gewerkFrei: BUERO } : {}),
     }), true, buero, { nurAbwesenheit: !buero });
   };
