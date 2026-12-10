@@ -222,7 +222,8 @@ async function route() {
     const tag = neuTb[1] ? (await tagBerichte(neuTb[1]))[0] : null;
     // Seit 1.87.0 schreibt jeder seinen eigenen Tagesbericht: Personal ist nur das angemeldete Konto
     const ich = await ichAlsPerson();
-    if (ich) r.mitarbeiter = [{ ...ich, beginn: tag ? '' : '07:00', ende: tag ? '' : '16:00', pause: '' }];
+    // Vorgabe 07:00–16:00 mit 30 min Pause; bei einer weiteren Baustelle am selben Tag Zeiten leer
+    if (ich) r.mitarbeiter = [{ ...ich, beginn: tag ? '' : '07:00', ende: tag ? '' : '16:00', pause: tag ? '' : 30 }];
     if (tag) Object.assign(r, { wetter: [...(tag.wetter || [])], temperatur: tag.temperatur || '', wetterAuto: tag.wetterAuto || null });
     drafts.set(r.id, r);
     location.replace(`#/bericht/${r.id}`);
@@ -1111,7 +1112,7 @@ async function renderEditor(id) {
     for (const p of people) {
       report.mitarbeiter.push({
         personId: p.id, name: p.name, kategorie: kategorieOf(p),
-        beginn: first ? first.beginn : '07:00', ende: first ? first.ende : '16:00', pause: first?.pause ?? '',
+        beginn: first ? first.beginn : '07:00', ende: first ? first.ende : '16:00', pause: first ? first.pause : 30,
       });
     }
     sortCrew(report.mitarbeiter);
@@ -4754,6 +4755,7 @@ async function renderStunden() {
       typ: buero ? 'arbeit' : '',
       beginn: buero ? '07:00' : '',
       ende: buero ? '16:00' : '',
+      pause: buero ? 30 : '',
       ...(buero ? { baustelle: BUERO, gewerkFrei: BUERO } : {}),
     }), true, buero, { nurAbwesenheit: !buero });
   };
