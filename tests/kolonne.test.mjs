@@ -62,3 +62,29 @@ test('Status: wer fehlt noch', () => {
   assert.equal(tagStatus(liste, erwartet).vollstaendig, true);
   assert.ok(gleicherName('Perneș Florin', 'Florin Pernes'));
 });
+
+test('Person nur einmal: eigener Bericht gilt vor älterem Bericht mit mehreren Personen', () => {
+  const alt = bericht('alt', 'Max Mustermann', 'Musterstraße', 1, {
+    mitarbeiter: [
+      { name: 'Erika Musterfrau', beginn: '07:00', ende: '16:00', pause: '' },
+      { name: 'Hans Beispiel', beginn: '07:00', ende: '16:00', pause: '' },
+    ],
+    rapportAngefallen: true, rapportPosten: [{ name: 'Erika Musterfrau', stunden: '3', arbeit: 'Holz' }],
+  });
+  const eigen = bericht('eigen', 'Erika Musterfrau', 'Musterstraße', 2, { mitarbeiter: [{ name: 'Erika Musterfrau', beginn: '07:00', ende: '16:00', pause: 30 }] });
+  const anderswo = bericht('h', 'Hans Beispiel', 'Rathaus', 3, { mitarbeiter: [{ name: 'Hans Beispiel', beginn: '07:00', ende: '16:00', pause: 30 }] });
+  const z = zusammenfuegen([alt, eigen, anderswo]);
+  const m = z.find((x) => x.baustelle === 'Musterstraße');
+  assert.deepEqual(m.mitarbeiter.map((e) => [e.name, e.pause]), [['Erika Musterfrau', 30]]);
+  assert.equal(m.rapportPosten.length, 1);
+  assert.deepEqual(m.berichtIds, ['alt', 'eigen']);
+  const r = z.find((x) => x.baustelle === 'Rathaus');
+  assert.equal(r.mitarbeiter.length, 1);
+});
+
+test('Person ohne eigenen Bericht in zwei Berichten derselben Baustelle: zuletzt geänderter zählt', () => {
+  const a = bericht('a', 'Max Mustermann', 'Musterstraße', 1, { updatedAt: 10, mitarbeiter: [{ name: 'Hans Beispiel', beginn: '07:00', ende: '12:00' }] });
+  const b = bericht('b', 'Erika Musterfrau', 'Musterstraße', 2, { updatedAt: 20, mitarbeiter: [{ name: 'Erika Musterfrau', beginn: '07:00', ende: '16:00' }, { name: 'Hans Beispiel', beginn: '07:00', ende: '16:00' }] });
+  const [m] = zusammenfuegen([a, b]);
+  assert.deepEqual(m.mitarbeiter.map((e) => `${e.name} ${e.ende}`), ['Erika Musterfrau 16:00', 'Hans Beispiel 16:00']);
+});

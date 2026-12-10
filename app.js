@@ -37,7 +37,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.88.0';
+const APP_VERSION = '1.88.1';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -4395,11 +4395,14 @@ async function renderKolonne() {
   const tage = [...new Set(alle.map((r) => r.datum))].sort().reverse();
   const heute = today();
   const karten = [];
+  let summeH = 0;
   for (const datum of tage) {
     const berichte = alle.filter((r) => r.datum === datum);
     const z = zusammenfuegen(berichte, autorVon);
-    const h = berichte.reduce((a, r) => a + (workedHours(r) || 0), 0);
-    const pers = new Set(berichte.flatMap((r) => crewOf(r).map((e) => (e.name || '').toLowerCase()))).size;
+    // Stunden aus dem zusammengefügten Tag: jede Person nur einmal (siehe zusammenfuegen)
+    const h = z.reduce((a, r) => a + (workedHours(r) || 0), 0);
+    summeH += h;
+    const pers = new Set(z.flatMap((r) => crewOf(r).map((e) => (e.name || '').toLowerCase()))).size;
     let sub;
     let pill = '';
     if (bs) {
@@ -4428,7 +4431,6 @@ async function renderKolonne() {
     if (!gruppen.length || gruppen[gruppen.length - 1].g !== g) gruppen.push({ g, karten: [] });
     gruppen[gruppen.length - 1].karten.push(k);
   }
-  const summeH = alle.reduce((a, r) => a + (workedHours(r) || 0), 0);
   const leer = f.zeitraum === 'monat' && !bs
     ? `Für diesen Monat gibt es noch keinen Tagesbericht.${isAdmin() ? '' : ' Tippe oben rechts in „Berichte“ auf Abgleichen, um die Berichte der Kollegen zu holen.'}`
     : 'Keine Tagesberichte in dieser Auswahl.';

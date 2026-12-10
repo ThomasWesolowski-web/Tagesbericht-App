@@ -24,6 +24,29 @@ function texte(berichte, feld, autorVon, mitNamen) {
 
 // Berichte eines Tages je Baustelle zusammenfügen. Ergebnis: Berichte in der gewohnten Form
 // (art tagesbericht), damit Anzeige, Stundenrechnung und PDF wie bei einem einzelnen Bericht gehen.
+// Eine Person soll im zusammengefügten Tag nur einmal zählen. Ältere Berichte (vor 1.87.0) führen
+// mehrere Personen; schreibt eine davon am selben Tag ihren eigenen Bericht, gilt nur dieser.
+// Steht sie ohne eigenen Bericht in mehreren Berichten derselben Baustelle, zählt der zuletzt geänderte.
+function personalOhneDoppelte(liste, berichte, autorVon) {
+  const eigene = new Set(berichte.map((r) => namensTeile(autorVon(r))).filter(Boolean));
+  const gewaehlt = new Map(); // Name -> Bericht, dessen Eintrag gilt
+  for (const r of liste) {
+    for (const e of Array.isArray(r.mitarbeiter) ? r.mitarbeiter : []) {
+      const k = namensTeile(e.name);
+      if (!k) continue;
+      if (eigene.has(k) && namensTeile(autorVon(r)) !== k) continue;
+      const bisher = gewaehlt.get(k);
+      if (!bisher || (r.updatedAt || r.createdAt || 0) > (bisher.updatedAt || bisher.createdAt || 0)) gewaehlt.set(k, r);
+    }
+  }
+  const gilt = (r, name) => gewaehlt.get(namensTeile(name)) === r;
+  return {
+    mitarbeiter: liste.flatMap((r) => (Array.isArray(r.mitarbeiter) ? r.mitarbeiter : []).filter((e) => !namensTeile(e.name) || gilt(r, e.name))),
+    // Rapportstunden bleiben alle stehen: sie stehen oft nur im Bericht dessen, der sie eingetragen hat
+    rapportPosten: liste.flatMap((r) => (r.rapportAngefallen ? r.rapportPosten || [] : [])),
+  };
+}
+
 export function zusammenfuegen(berichte, autorVon = (r) => r.erstelltVon || '') {
   const gruppen = new Map();
   for (const r of [...berichte].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))) {
@@ -37,12 +60,12 @@ export function zusammenfuegen(berichte, autorVon = (r) => r.erstelltVon || '') 
     const autoren = [...new Set(liste.map((r) => autorVon(r)).filter(Boolean))];
     const mitNamen = autorenGesamt.size > 1;
     const wetterVon = liste.find((r) => (r.wetter || []).length || r.temperatur) || erster;
-    const rapportPosten = liste.flatMap((r) => (r.rapportAngefallen ? r.rapportPosten || [] : []));
+    const { mitarbeiter, rapportPosten } = personalOhneDoppelte(liste, berichte, autorVon);
     return {
       ...erster,
       id: `kolonne:${erster.datum}:${baustellenSchluessel(erster)}`,
       art: 'tagesbericht',
-      mitarbeiter: liste.flatMap((r) => (Array.isArray(r.mitarbeiter) ? r.mitarbeiter : [])),
+      mitarbeiter,
       gewerke: [...new Set(liste.flatMap((r) => r.gewerke || []))],
       gewerkFrei: [...new Set(liste.map((r) => (r.gewerkFrei || '').trim()).filter(Boolean))].join(', '),
       taetigkeiten: texte(liste, 'taetigkeiten', autorVon, mitNamen),
