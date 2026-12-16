@@ -74,4 +74,5 @@ node --test tests/*.test.mjs                # Raumaufmaß-Rechnung
 node tests/raumaufmass.e2e.mjs              # Raumaufmaß-App im Browser (Server auf 8000 muss laufen)
 node tests/raumaufmass-sicherung.e2e.mjs    # Sicherung der Raumaufmaße im Repo (nachgebautes GitHub)
 node tests/admin-tabelle.e2e.mjs            # Admin-Bearbeitung als Tabelle und Lohn-Korrektur (nachgebautes GitHub)
+node tests/doppelte-ordner.e2e.mjs           # doppelte Berichtsordner: neueste Fassung gilt (nachgebautes GitHub)
 ```
