@@ -16,7 +16,8 @@ const AESTE = [
     ['Fotos und PDFs ansehen', 'Wie in einer Galerie durchwischen (auch Pläne der Baustelle), zoomen'],
     ['Material und Geräte', 'Freitext, daraus entsteht die Materialliste'],
     ['Speichern / Abbrechen', 'Kein Autosave, später bearbeiten oder löschen'],
-    ['Abgerechnet-Schieber', 'Rapporte als abgerechnet markieren', 'Admin']] },
+    ['Abgerechnet-Schieber', 'Rapporte als abgerechnet markieren', 'Admin'],
+    ['Als Admin bearbeiten', 'Stunden, Personal, Material als Tabelle korrigieren, Mitarbeiter sieht weiter seine Fassung, Excel', 'Admin']] },
   { n: 'PDF', t: 'PDFs & Auswertungen', z: [
     ['Bericht als PDF', 'Mit Firmen-Briefkopf'],
     ['Erst Vorschau', 'Danach „Teilen oder speichern“'],
@@ -24,7 +25,7 @@ const AESTE = [
     ['Zusammenfassung-PDF', 'Mehrere Berichte auf einmal'],
     ['Materialliste', 'Aus Rapporten, Summen je Material, PDF und Excel'],
     ['Stundennachweis', 'Eine Seite pro Mitarbeiter und Monat, eine Zeile pro Tag'],
-    ['Monats-PDF aller Mitarbeiter', 'Übersicht und je Person ein Nachweis', 'Admin']] },
+    ['Monats-PDF aller Mitarbeiter', 'Erst Tabelle zum Nachbearbeiten für den Lohn, dann Übersicht und je Person ein Nachweis', 'Admin']] },
   { n: 'Stunden', t: 'Stunden', z: [
     ['Mein Tagesbericht', 'Jeder schreibt seinen eigenen; mehrere Baustellen pro Tag, je Baustelle Zeiten, Arbeit, Material'],
     ['Stunden aus dem Tagesbericht', 'Die eigenen Stunden entstehen automatisch'],

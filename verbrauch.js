@@ -369,6 +369,15 @@ export function materialXlsx(liste, titel) {
       ...ohneMenge.map((e) => [datumText(e.datum), e.original]),
     ])],
   ];
+  return xlsxDatei(blaetter);
+}
+
+// Excel-Datei aus Blättern: [[Name, blatt(...)], …]; Zeilen mit { fett: true } vorne sind fett.
+export function xlsxTabelle(blaetter) {
+  return xlsxDatei(blaetter.map(([name, breiten, rows]) => [name, blatt(breiten, rows)]));
+}
+
+function xlsxDatei(blaetter) {
   const dateien = {
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${blaetter.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,

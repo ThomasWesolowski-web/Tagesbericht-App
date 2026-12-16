@@ -1,6 +1,6 @@
 // Offline-Betrieb: die App-Dateien kommen aus dem Cache und werden im
 // Hintergrund aktualisiert. Anfragen an GitHub laufen nie über den Cache.
-const CACHE = 'tagesberichte-v135';
+const CACHE = 'tagesberichte-v136';
 const SHELL = [
   './',
   'index.html',
@@ -21,6 +21,7 @@ const SHELL = [
   'wetter.js',
   'fachwoerter.js',
   'abrechnung.js',
+  'korrektur.js',
   'ablage.js',
   'bedenken.js',
   'markup.js',

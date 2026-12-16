@@ -33,6 +33,7 @@ Veröffentlicht über GitHub Pages aus `main` (Root): https://thomaswesolowski-w
 | `verbrauch.js` | Materialliste aus Rapporten: Mengen im Freitext „Material und Geräte“ erkennen, je Material summieren, Excel-Datei (`tests/verbrauch.test.mjs`) |
 | `bedenken.js` | Bedenkenanmeldung nach § 4 Abs. 3 VOB/B: Anlässe mit vorformulierten Texten, Brieftext für PDF/Markdown (`tests/bedenken.test.mjs`); Berichtsart `bedenken`, Felder `bd…` |
 | `ablage.js` | Ablage-Ordner am PC (Chrome/Edge): Ordner einmal wählen, Griff in eigener IndexedDB `tagesberichte-ablage`, „Speichern“ schreibt dort hinein; auch von der Raumaufmaß-App benutzt |
+| `korrektur.js` | Admin-Korrekturen (ab 1.89.0): Fassung des Administrators je Bericht und Lohn-Korrektur je Stunden-Zeile, getrennt vom Bericht (Repo: `korrekturen/korrekturen.json`, Gerät: localStorage); `mitKorrektur` für alles, was der Admin weitergibt (`tests/korrektur.test.mjs`, `tests/admin-tabelle.e2e.mjs`) |
 | `abrechnung.js` | Merker „Abgerechnet“ für Rapporte (nur Admin; Repo: `abrechnung/abgerechnet.json`) |
 | `fachwoerter.js` | Fachwörterliste RO/PL/MK/SQ → Deutsch, vor dem Übersetzer angewandt |
 | `handbuch.js`, `handbuch.md` | Handbuch in der App (Kopie des Claude Docs) |
@@ -72,4 +73,5 @@ python3 -m http.server 8000                 # dann http://localhost:8000 im Brow
 node --test tests/*.test.mjs                # Raumaufmaß-Rechnung
 node tests/raumaufmass.e2e.mjs              # Raumaufmaß-App im Browser (Server auf 8000 muss laufen)
 node tests/raumaufmass-sicherung.e2e.mjs    # Sicherung der Raumaufmaße im Repo (nachgebautes GitHub)
+node tests/admin-tabelle.e2e.mjs            # Admin-Bearbeitung als Tabelle und Lohn-Korrektur (nachgebautes GitHub)
 ```
