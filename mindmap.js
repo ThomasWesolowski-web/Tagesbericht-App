@@ -17,7 +17,8 @@ const AESTE = [
     ['Material und Geräte', 'Freitext, daraus entsteht die Materialliste'],
     ['Speichern / Abbrechen', 'Kein Autosave, später bearbeiten oder löschen'],
     ['Abgerechnet-Schieber', 'Rapporte als abgerechnet markieren', 'Admin'],
-    ['Als Admin bearbeiten', 'Stunden, Personal, Material als Tabelle korrigieren, Mitarbeiter sieht weiter seine Fassung, Excel', 'Admin']] },
+    ['Als Admin bearbeiten', 'Stunden, Personal, Material als Tabelle korrigieren, Mitarbeiter sieht weiter seine Fassung, Excel', 'Admin'],
+    ['Neuer Tag (Admin)', 'In der Admin-Tabelle Tage nachtragen, nur für den Admin, keine Stunden beim Mitarbeiter', 'Admin']] },
   { n: 'PDF', t: 'PDFs & Auswertungen', z: [
     ['Bericht als PDF', 'Mit Firmen-Briefkopf'],
     ['Erst Vorschau', 'Danach „Teilen oder speichern“'],

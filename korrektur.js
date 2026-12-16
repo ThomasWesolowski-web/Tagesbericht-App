@@ -8,6 +8,9 @@
 //                          von, updatedAt, weg? }   (weg: true = Korrektur zurückgenommen)
 // lohn:     stundenId -> { beginn, ende, pause, typ, von, updatedAt, weg? }
 //           Korrektur der Mitarbeiter-Stunden nur für das Monats-PDF aller Mitarbeiter (Lohn).
+// tage:     berichtId -> { bericht: {…ganzer Tagesbericht…}, von, updatedAt, weg? }   (ab 1.90.0)
+//           Neue Tage, die nur der Administrator in der Tabelle anlegt. Sie sind keine echten Berichte:
+//           kein Mitarbeiter (auch kein Kolonnenführer) bekommt sie, und es entstehen keine Stunden daraus.
 
 import { entryHours } from './report.js';
 
@@ -21,9 +24,9 @@ export const LOHN_FELDER = ['beginn', 'ende', 'pause', 'typ'];
 export function korrekturLokal() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY)) || {};
-    return { berichte: d.berichte || {}, lohn: d.lohn || {}, ausstehend: Boolean(d.ausstehend) };
+    return { berichte: d.berichte || {}, lohn: d.lohn || {}, tage: d.tage || {}, ausstehend: Boolean(d.ausstehend) };
   } catch {
-    return { berichte: {}, lohn: {}, ausstehend: false };
+    return { berichte: {}, lohn: {}, tage: {}, ausstehend: false };
   }
 }
 
@@ -113,6 +116,29 @@ export function lohnKorrekturSetzen(fassungen, von = '') {
     korrekturLokalSpeichern(d);
   }
   return geaendert;
+}
+
+// ---------- Neue Tage nur beim Administrator ----------
+
+export function adminTage(d = korrekturLokal()) {
+  return Object.values(d.tage || {}).filter((t) => !t.weg && t.bericht?.id).map((t) => ({ ...t.bericht, adminTag: true, fremd: false }));
+}
+
+export function adminTagSetzen(bericht, von = '') {
+  const d = korrekturLokal();
+  const jetzt = Date.now();
+  const { adminTag, fremd, dirty, syncError, ...rest } = bericht;
+  d.tage[bericht.id] = { bericht: { ...rest, updatedAt: jetzt }, von, updatedAt: jetzt };
+  d.ausstehend = true;
+  korrekturLokalSpeichern(d);
+}
+
+export function adminTagLoeschen(id, von = '') {
+  const d = korrekturLokal();
+  if (!d.tage[id]) return;
+  d.tage[id] = { weg: true, von, updatedAt: Date.now() };
+  d.ausstehend = true;
+  korrekturLokalSpeichern(d);
 }
 
 // Zwei Stände zusammenführen: pro Bericht bzw. Stunden-Zeile gewinnt die neuere Änderung

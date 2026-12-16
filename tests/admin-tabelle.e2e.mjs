@@ -224,6 +224,47 @@ await A.p.click('#at-save');
 await A.p.waitForTimeout(300);
 assert.equal(await A.p.evaluate(async (rid) => (await import('./korrektur.js')).mitKorrektur(await (await import('./db.js')).getReport(rid)).mitarbeiter.find((e) => e.personId === 'p1').pause, rid), 45);
 
+// 6c. Neuer Tag nur beim Administrator (1.90.0): kein echter Bericht, keine Stunden, Mitarbeiter bekommen ihn nicht
+await A.p.goto(`${URL0}#/admin-tabelle`);
+await A.p.waitForSelector('#at-neu-tag');
+await A.p.click('#at-neu-tag');
+await A.p.waitForSelector('#nt-datum');
+await A.p.fill('#nt-datum', '2026-12-09');
+await A.p.selectOption('#nt-bs', '__frei');
+await A.p.fill('#nt-frei', 'Rathaus Neustadt');
+await A.p.click('#nt-ok');
+await A.p.waitForTimeout(600);
+const tagId = await A.p.evaluate(async () => (await import('./korrektur.js')).adminTage()[0]?.id);
+assert.ok(tagId, 'Tag angelegt');
+await A.p.waitForSelector(`select[data-f="neu"][data-r="${tagId}"]`);
+await A.p.waitForTimeout(500);
+await A.p.waitForSelector(`select[data-f="neu"][data-r="${tagId}"]`);
+await feld(A.p, `select[data-f="neu"][data-r="${tagId}"]`, 'p3');
+await A.p.waitForTimeout(150);
+await feld(A.p, `input[data-f="ende"][data-r="${tagId}"][data-k="p3"]`, '12:00');
+await A.p.waitForTimeout(150);
+await bild(A.p, '7-neuer-tag-handy');
+await A.p.click('#at-save');
+await A.p.waitForTimeout(500);
+const tag = await A.p.evaluate(async (id) => {
+  const db = await import('./db.js');
+  const K = await import('./korrektur.js');
+  return { imDb: Boolean(await db.getReport(id)), t: K.adminTage().find((x) => x.id === id), stunden: (await db.allStunden()).filter((e) => e.datum === '2026-12-09').length };
+}, tagId);
+assert.equal(tag.imDb, false, 'kein echter Bericht');
+assert.equal(tag.t.mitarbeiter[0].name, 'Jonas Probe');
+assert.equal(tag.t.mitarbeiter[0].ende, '12:00');
+assert.equal(tag.stunden, 0, 'keine Stunden daraus');
+erg = await abgleichen(A.p, true, true);
+assert.equal(erg.fehler, null);
+assert.equal(inhalt('korrekturen/korrekturen.json').tage[tagId].bericht.baustelle, 'Rathaus Neustadt');
+assert.ok(![...repo.keys()].some((p) => p.includes('2026-12-09')), 'nichts unter berichte/ oder stunden/');
+await A.p.goto(`${URL0}#/kolonne/2026-12-09`);
+await A.p.waitForTimeout(600);
+assert.ok((await A.p.textContent('#view')).includes('Jonas Probe'), 'Tag im zusammengefügten Tagesbericht');
+erg = await abgleichen(M.p);
+assert.equal(await M.p.evaluate(async () => (await (await import('./db.js')).allReports()).length), 1, 'Mitarbeiterin bekommt den Tag nicht');
+
 // 7. Lohn-Korrektur vor dem Monats-PDF
 await A.p.evaluate(async () => {
   const db = await import('./db.js');

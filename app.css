@@ -1195,3 +1195,4 @@ table.at tfoot td.st { z-index: 3; }
 :root[data-theme="dunkel"] { --at-ed: #3a3218; --at-neu: #1b3326; --at-grp: #1f2c23; --at-alt: #e0b65a; }
 body.at-pc .savebar { max-width: 1300px; }
 table.at select[data-f="typ"] { width: 7.4em; }
+table.at .at-admintag { display: inline-block; font-size: .72rem; font-weight: 700; color: #fff; background: #2f8a4f; border-radius: 6px; padding: 1px 6px; }
