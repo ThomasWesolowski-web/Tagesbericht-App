@@ -2,7 +2,7 @@
 
 ## Überblick
 
-Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.90.0**.
+Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.90.1**.
 
 | Was | Wo |
 | --- | --- |
@@ -199,6 +199,7 @@ Die Korrektur liegt getrennt vom Bericht im Repo (korrekturen/korrekturen.json).
 
 | Datum | Version | Änderung |
 | --- | --- | --- |
+| 16.12.2026 | 1.90.1 | Abgleich: Liegt derselbe Bericht im Repo in mehreren Ordnern (…-2, …-3), bekommt jedes Gerät die zuletzt geänderte Fassung. Vorher konnte ein zweites Admin-Handy eine ältere Fassung behalten, und der zusammengefügte Tagesbericht sah dort anders aus. |
 | 16.12.2026 | 1.90.0 | Admin-Tabelle: „Neuer Tag“ legt fehlende Tage an. Nur der Admin sieht sie; bei den Mitarbeitern ändert sich nichts, auch keine Stunden. Zusammenfassung und zusammengefügter Tagesbericht zählen sie mit. Knopf „Als Admin bearbeiten“ auch unter Stunden › Tagesberichte (Liste und einzelner Tag). |
 | 16.12.2026 | 1.89.0 | Admin: Berichte als Tabelle wie in Excel bearbeiten (Stunden, Personal, Rapportstunden, Material, Was gemacht), Excel herunterladen und einlesen. Der Mitarbeiter sieht weiter seine Fassung, PDFs des Admins zeigen die korrigierte ohne Markierung. Vor dem Monats-PDF aller Mitarbeiter lassen sich die geschriebenen Stunden für den Lohn nachbearbeiten. |
 | 10.12.2026 | 1.88.2 | Tagesbericht: Personal hinzufügen oder entfernen nur noch als Admin, auch in älteren Tagesberichten. Neue Tagesberichte starten mit dem angemeldeten Konto, 07:00–16:00 und 30 min Pause. Eigene Berichte kann jeder nachträglich ändern. |

@@ -909,7 +909,8 @@ export async function pullReports(settings, { alle = false } = {}) {
   const prefix = folderPrefix(settings);
   const tree = await gh(`/git/trees/${encodeURIComponent(settings.branch)}?recursive=1`);
   const blobs = new Map((tree.tree || []).filter((t) => t.type === 'blob' && t.path.startsWith(prefix)).map((t) => [t.path, t.sha]));
-  const modus = alle ? 'alle' : `eigene:${(settings.author || '').trim().toLowerCase()}`;
+  // „|2“ (ab 1.90.1): einmal alles neu ansehen, damit doppelte Ordner nach der neuen Regel entschieden werden
+  const modus = `${alle ? 'alle' : `eigene:${(settings.author || '').trim().toLowerCase()}`}|2`;
   const seen = geladen(modus);
   const local = new Map((await db.allReports()).map((r) => [r.id, r]));
   const author = (settings.author || '').trim().toLowerCase();
@@ -933,8 +934,9 @@ export async function pullReports(settings, { alle = false } = {}) {
     const vonMir = author && (data.erstelltVon || '').trim().toLowerCase() === author;
     seen[path] = sha;
     if (!mine && !alle && !vonMir) continue;
-    // Eigene offene Änderungen gehen vor; doppelte Ordner desselben Berichts ignorieren.
-    if (mine && (mine.dirty || (mine.remoteDir && mine.remoteDir !== dir) || (mine.updatedAt || 0) >= (data.updatedAt || 0))) continue;
+    // Eigene offene Änderungen gehen vor. Liegt derselbe Bericht in mehreren Ordnern (…-2, …-3), gilt der
+    // zuletzt geänderte (bis 1.90.0 blieb das Gerät beim zuerst geladenen Ordner, oft dem ältesten).
+    if (mine && (mine.dirty || (mine.updatedAt || 0) >= (data.updatedAt || 0))) continue;
 
     const paths = [...blobs.keys()].filter((p) => p.startsWith(`${prefix}${dir}/`));
     const report = fromJson(data, dir, paths, { original: vonMir && !alle });
@@ -979,6 +981,7 @@ export async function pullReports(settings, { alle = false } = {}) {
     const now = await db.getReport(data.id);
     if (now && (now.dirty || (now.updatedAt || 0) >= (data.updatedAt || 0)) && mine) continue;
     await db.putReport(report);
+    local.set(data.id, report);
     if (mine) geaendert++;
     else neu++;
   }
