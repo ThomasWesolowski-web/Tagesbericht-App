@@ -27,6 +27,9 @@ Material und „Was gemacht“. Die Korrektur liegt getrennt vom Bericht in `kor
 der Mitarbeiter sieht weiter seine Fassung; PDFs, Zusammenfassung, Materialliste und der zusammengefügte Tagesbericht
 des Administrators nehmen die korrigierte Fassung ohne Markierung. Vor dem Monats-PDF aller Mitarbeiter stehen die
 geschriebenen Stunden in einer Tabelle und lassen sich nur für den Lohn nachbearbeiten (ebenfalls in `korrekturen.json`).
+Seit 1.90.0 legt der Administrator in der Tabelle mit „Neuer Tag“ fehlende Tage an. Sie stehen nur in
+`korrekturen.json` (`tage`), sind keine Berichte unter `berichte/`, erzeugen keine Stunden und kommen bei keinem Mitarbeiter an;
+Zusammenfassung und zusammengefügter Tagesbericht des Administrators zählen sie mit.
 
 Baustellen und Personal werden mit `stammdaten/baustellen.json` und `stammdaten/personal.json`
 im selben Repo abgeglichen, damit alle Handys dieselben Listen haben (pro Eintrag gewinnt die neuere Änderung).

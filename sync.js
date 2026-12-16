@@ -587,7 +587,7 @@ export async function abrechnungAbgleichen(settings) {
 }
 
 // ---------- Admin-Korrekturen (nur Administrator) ----------
-// Eine Datei für alle Admin-Geräte: korrekturen/korrekturen.json { berichte: {…}, lohn: {…} }
+// Eine Datei für alle Admin-Geräte: korrekturen/korrekturen.json { berichte: {…}, lohn: {…}, tage: {…} }
 // Die Mitarbeiter laden sie nie; ihre Berichte und Stunden bleiben, wie sie sie geschrieben haben.
 
 const KORREKTUR_PATH = 'korrekturen/korrekturen.json';
@@ -599,11 +599,13 @@ export async function korrekturenAbgleichen(settings) {
     const remote = await getJson(gh, settings, KORREKTUR_PATH);
     const rb = remote?.data?.berichte || {};
     const rl = remote?.data?.lohn || {};
+    const rt = remote?.data?.tage || {};
     const berichte = korrekturMischen(rb, lokal.berichte);
     const lohn = korrekturMischen(rl, lokal.lohn);
+    const tage = korrekturMischen(rt, lokal.tage);
     const anders = (m, r) => Object.entries(m).some(([id, e]) => (r[id]?.updatedAt || 0) !== (e.updatedAt || 0));
-    if (lokal.ausstehend && (anders(berichte, rb) || anders(lohn, rl))) {
-      const text = `${JSON.stringify({ berichte, lohn }, null, 2)}\n`;
+    if (lokal.ausstehend && (anders(berichte, rb) || anders(lohn, rl) || anders(tage, rt))) {
+      const text = `${JSON.stringify({ berichte, lohn, tage }, null, 2)}\n`;
       const body = { message: 'Admin-Korrekturen', content: await blobToBase64(new Blob([text])), branch: settings.branch };
       if (remote) body.sha = remote.sha;
       try {
@@ -620,7 +622,8 @@ export async function korrekturenAbgleichen(settings) {
     korrekturLokalSpeichern({
       berichte: korrekturMischen(berichte, jetzt.berichte),
       lohn: korrekturMischen(lohn, jetzt.lohn),
-      ausstehend: neuer(jetzt.berichte, berichte) || neuer(jetzt.lohn, lohn),
+      tage: korrekturMischen(tage, jetzt.tage),
+      ausstehend: neuer(jetzt.berichte, berichte) || neuer(jetzt.lohn, lohn) || neuer(jetzt.tage, tage),
     });
     return true;
   }

@@ -24,7 +24,7 @@ import { openFotoAufmass, neuesFotoAufmass, alsPositionen, kurzfassung } from '.
 import { raumKurz } from './raumgeometrie.js';
 import { wetterHolen } from './wetter.js';
 import { zusammenfuegen, erwartetePersonen, tagStatus, gleicherName } from './kolonne.js';
-import { mitKorrektur, berichtKorrektur, berichtKorrekturSetzen, KORR_FELDER, zeilenVergleich, postenVon, personSchluessel, mitLohnKorrektur, lohnKorrektur, lohnKorrekturSetzen } from './korrektur.js';
+import { mitKorrektur, berichtKorrektur, berichtKorrekturSetzen, KORR_FELDER, zeilenVergleich, postenVon, personSchluessel, mitLohnKorrektur, lohnKorrektur, lohnKorrekturSetzen, adminTage, adminTagSetzen, adminTagLoeschen } from './korrektur.js';
 import { ablageMoeglich, ablageOrdner, ablageWaehlen, inAblageSpeichern, sichererName } from './ablage.js';
 import { istAbgerechnet, abgerechnetSetzen, abrechnungLokal } from './abrechnung.js';
 import { GEGEN, ANLAESSE, ANREDE, bedenkenFehlt, fristVorschlag, textDazu, textWeg } from './bedenken.js';
@@ -38,7 +38,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.89.0';
+const APP_VERSION = '1.90.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -3848,7 +3848,7 @@ function monatsGrenzen(delta) {
 const siteKey = (r) => r.baustelleId || (r.baustelle ? `frei:${r.baustelle.trim().toLowerCase()}` : '');
 
 async function openZusammenfassung(preset = {}) {
-  const reports = (await db.allReports()).filter((r) => r.art !== 'aufmass' && r.art !== 'bedenken').map(fuerAdmin);
+  const reports = mitAdminTagen(await db.allReports()).filter((r) => r.art !== 'aufmass' && r.art !== 'bedenken').map(fuerAdmin);
   if (!reports.length) { toast('Es gibt noch keine Berichte.'); return; }
   const sites = await db.allSites();
   const f = { baustelleId: preset.baustelleId || '', art: preset.art || '', abr: '', von: '', bis: '', gesamt: true };
@@ -4363,7 +4363,7 @@ function adminNamen() {
 // Tagesberichte eines Tages von allen Verfassern, ohne Büro-Personen
 async function kolonnenBerichte(datum, leute) {
   const buero = leute.filter((p) => kategorieOf(p) === BUERO).map((p) => p.name);
-  return (await db.allReports())
+  return mitAdminTagen(await db.allReports())
     .filter((r) => istTb(r) && r.datum === datum && !buero.some((n) => gleicherName(n, autorVon(r))))
     .map(fuerAdmin)
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -4401,7 +4401,7 @@ async function renderKolonne() {
   if (!kolonnenSicht) { location.replace('#/stunden'); return; }
   const leute = await db.allPeople();
   const buero = leute.filter((p) => kategorieOf(p) === BUERO).map((p) => p.name);
-  const alleTb = (await db.allReports()).filter((r) => istTb(r) && r.datum && !buero.some((n) => gleicherName(n, autorVon(r)))).map(fuerAdmin);
+  const alleTb = mitAdminTagen(await db.allReports()).filter((r) => istTb(r) && r.datum && !buero.some((n) => gleicherName(n, autorVon(r)))).map(fuerAdmin);
   const sites = await db.allSites();
   const siteName = (id) => sites.find((x) => x.id === id)?.name || alleTb.find((r) => siteKey(r) === id)?.baustelle || 'Ohne Baustelle';
   const siteIds = [...new Set(alleTb.map(siteKey).filter(Boolean))].sort((a, b) => siteName(a).localeCompare(siteName(b), 'de'));
@@ -4475,7 +4475,8 @@ async function renderKolonne() {
       <button class="icon-btn" id="m-next" aria-label="Nächster Monat"><span class="flip">${ICON.back}</span></button>
     </div>` : ''}
     ${tage.length ? `<div class="crew-sum kol-summe"><div class="kv total"><span>${tage.length} ${tage.length === 1 ? 'Tag' : 'Tage'}</span><b>${formatHours(summeH)}</b></div></div>
-      <button class="btn soft block" id="kf-pdf" style="margin:0 0 14px">${ICON.share} Auswahl als PDF</button>` : ''}
+      <button class="btn soft block" id="kf-pdf" style="margin:0 0 ${isAdmin() ? 8 : 14}px">${ICON.share} Auswahl als PDF</button>
+      ${isAdmin() ? `<button class="btn soft block" id="kf-admin" style="margin:0 0 14px">${ICON.doc} Als Admin bearbeiten</button>` : ''}` : ''}
     ${gruppen.length ? gruppen.map((w) => `<div class="month"><span>${esc(w.g)}</span><span>${w.karten.length} ${w.karten.length === 1 ? 'Tag' : 'Tage'}</span></div>
       <div class="card-list">${w.karten.map((k) => k.html).join('')}</div>`).join('')
     : `<p class="hint" style="text-align:center;margin:28px 0">${leer}</p>`}`;
@@ -4498,6 +4499,14 @@ async function renderKolonne() {
   if ($('#m-prev')) {
     $('#m-prev').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, -1); renderKolonne(); };
     $('#m-next').onclick = () => { kolonnenMonat = shiftMonth(kolonnenMonat, 1); renderKolonne(); };
+  }
+  if ($('#kf-admin')) {
+    // Admin-Tabelle mit derselben Baustelle; sie zeigt einen Monat (bei „Alle“/„Von – bis“ den des neuesten Tages)
+    $('#kf-admin').onclick = () => {
+      atMonat = f.zeitraum === 'monat' ? kolonnenMonat : tage[0].slice(0, 7);
+      atBs = bs; atTag = ''; atTab = 'stunden'; atZurueck = '#/tagesberichte';
+      location.hash = '#/admin-tabelle';
+    };
   }
   if ($('#kf-pdf')) {
     $('#kf-pdf').onclick = async () => {
@@ -4586,7 +4595,7 @@ async function renderKolonnenTag(datum) {
       ${rp.length ? `<p class="tag-zeile rapport"><b>Rapport:</b> ${rp.map((p) => `${esc(p.name)} ${formatHours(Number(String(p.stunden).replace(',', '.')) || null)}${p.arbeit ? ` (${esc(p.arbeit)})` : ''}`).join(', ')}</p>` : ''}
       ${(z.bemerkungen || '').trim() ? `<h3 class="kol-h">Bemerkungen</h3>${zeilen(z.bemerkungen)}` : ''}
       ${n ? `<div class="meta tag-meta"><span>${ICON.clip} ${n}</span></div>` : ''}
-      <div class="kol-einzeln">${z.berichtIds.map((id) => { const r = berichte.find((x) => x.id === id); return `<a class="chip" href="#/bericht/${encodeURIComponent(id)}">${esc(autorVon(r) || 'Bericht')}</a>`; }).join('')}</div>
+      <div class="kol-einzeln">${z.berichtIds.map((id) => { const r = berichte.find((x) => x.id === id); return `<a class="chip" href="#/${r?.adminTag ? 'admin-tabelle' : 'bericht'}/${encodeURIComponent(id)}">${esc(autorVon(r) || 'Bericht')}</a>`; }).join('')}</div>
     </section>`;
   };
 
@@ -4606,7 +4615,8 @@ async function renderKolonnenTag(datum) {
         <div class="kv total"><span>Gesamt</span><b>${formatHours(gesamt)}</b></div>
       </div>
     </section>
-    <button class="btn primary block" id="kol-pdf" style="margin-bottom:24px">${ICON.share} Tagesbericht als PDF</button>`;
+    <button class="btn primary block" id="kol-pdf" style="margin-bottom:${isAdmin() ? 10 : 24}px">${ICON.share} Tagesbericht als PDF</button>
+    ${isAdmin() ? `<button class="btn soft block" id="kol-admin" style="margin-bottom:24px">${ICON.doc} Als Admin bearbeiten</button>` : ''}`;
   window.scrollTo(0, 0);
 
   const pdf = async () => {
@@ -4628,6 +4638,10 @@ async function renderKolonnenTag(datum) {
   $('#tag-pdf').onclick = pdf;
   $('#kol-pdf').onclick = pdf;
   if ($('#kol-alle')) $('#kol-alle').onclick = () => { kolonnenFilter.bs = ''; renderKolonnenTag(datum); };
+  if ($('#kol-admin')) $('#kol-admin').onclick = () => {
+    atMonat = datum.slice(0, 7); atTag = datum; atBs = nurBs; atTab = 'stunden'; atZurueck = `#/kolonne/${datum}`;
+    location.hash = '#/admin-tabelle';
+  };
 }
 
 async function renderStunden() {
@@ -4849,9 +4863,13 @@ async function stundenAlleLaden(ym) {
 
 // Bericht so, wie der Administrator ihn weitergibt
 const fuerAdmin = (r) => (isAdmin() ? mitKorrektur(r) : r);
+// Dazu die Tage, die nur der Administrator angelegt hat (ab 1.90.0; keine echten Berichte, keine Stunden)
+const mitAdminTagen = (liste) => (isAdmin() ? [...liste, ...adminTage()] : liste);
 
 let atMonat = today().slice(0, 7);
 let atBs = '';
+let atTag = ''; // nur ein Tag (aus Stunden › Tagesberichte geöffnet)
+let atZurueck = ''; // wohin der Zurück-Pfeil führt
 let atTab = 'stunden';
 let atEntwurf = new Map(); // berichtId -> Fassung in Arbeit (noch nicht gespeichert)
 let atGeaendert = new Set();
@@ -4882,7 +4900,7 @@ const atAlt = (v) => `<small class="at-alt">${esc(v === '' || v == null ? 'leer'
 async function renderAdminTabelle(nurId = null) {
   appbar.innerHTML = `<button class="icon-btn" id="back" aria-label="Zurück">${ICON.back}</button>
     <h1 class="small"><span>Admin-Bearbeitung</span><span class="sub" id="at-sub"></span></h1>`;
-  $('#back').onclick = () => { location.hash = nurId ? `#/bericht/${encodeURIComponent(nurId)}` : '#/einstellungen'; };
+  $('#back').onclick = () => { location.hash = nurId ? `#/bericht/${encodeURIComponent(nurId)}` : (atZurueck || '#/einstellungen'); };
   if (!isAdmin()) {
     view.innerHTML = '<div class="empty"><h2>Nur für den Administrator</h2><p>Melde dich unter Einstellungen als Administrator an.</p></div>';
     return;
@@ -4890,7 +4908,7 @@ async function renderAdminTabelle(nurId = null) {
   // Nicht geänderte Berichte immer frisch vom Gerät lesen (der Mitarbeiter kann sie inzwischen geändert haben)
   for (const id of [...atEntwurf.keys()]) if (!atGeaendert.has(id)) atEntwurf.delete(id);
   if (nurId) atTab = 'stunden';
-  const alle = (await db.allReports()).filter((r) => atBerichtArt(r) && r.datum);
+  const alle = mitAdminTagen(await db.allReports()).filter((r) => atBerichtArt(r) && r.datum);
   const sites = await db.allSites();
   const leute = (await db.allPeople()).filter((p) => !p.archived);
   const siteName = (id) => sites.find((x) => x.id === id)?.name || alle.find((r) => siteKey(r) === id)?.baustelle || 'Ohne Baustelle';
@@ -4902,7 +4920,8 @@ async function renderAdminTabelle(nurId = null) {
   const imMonat = alle.filter((r) => r.datum.startsWith(atMonat));
   const siteIds = [...new Set(imMonat.map(siteKey).filter(Boolean))].sort((a, b) => siteName(a).localeCompare(siteName(b), 'de'));
   if (atBs && !siteIds.includes(atBs)) atBs = '';
-  const berichte = (nur ? [nur] : imMonat.filter((r) => !atBs || siteKey(r) === atBs))
+  if (atTag && !atTag.startsWith(atMonat)) atTag = '';
+  const berichte = (nur ? [nur] : imMonat.filter((r) => (!atBs || siteKey(r) === atBs) && (!atTag || r.datum === atTag)))
     .sort((a, b) => a.datum.localeCompare(b.datum) || (a.baustelle || '').localeCompare(b.baustelle || '', 'de') || (a.createdAt || 0) - (b.createdAt || 0));
   const breit = atBreit();
   document.body.classList.toggle('at-pc', breit);
@@ -4917,7 +4936,9 @@ async function renderAdminTabelle(nurId = null) {
         <option value="">Alle Baustellen</option>
         ${siteIds.map((id) => `<option value="${esc(id)}" ${id === atBs ? 'selected' : ''}>${esc(siteName(id))}</option>`).join('')}
       </select></label>
-    </div>`}
+      ${atTag ? `<p class="hint" style="margin:0 2px 8px">Nur ${esc(weekday(atTag))}, ${formatDate(atTag)}. <button type="button" class="link-btn" id="at-ganz">Ganzen Monat zeigen</button></p>` : ''}
+    </div>
+    <button type="button" class="btn soft block" id="at-neu-tag" style="margin-bottom:12px">${ICON.plus} Neuer Tag</button>`}
     ${breit ? '' : `<div class="seg" id="at-tabs" role="radiogroup" style="margin-bottom:10px">
       <button type="button" role="radio" data-tab="stunden" aria-checked="${atTab === 'stunden'}">Stunden + Personal</button>
       <button type="button" role="radio" data-tab="material" aria-checked="${atTab === 'material'}">Material + Texte</button></div>`}
@@ -5006,6 +5027,17 @@ async function renderAdminTabelle(nurId = null) {
     if (!b) return;
     const { r: rid, k, aktion } = b.dataset;
     if (aktion === 'oeffnen') { location.hash = `#/bericht/${encodeURIComponent(rid)}`; return; }
+    if (aktion === 'tagweg') {
+      const r = berichte.find((x) => x.id === rid);
+      if (!r || !confirm(`Den Tag ${formatDate(r.datum)} (${r.baustelle || 'ohne Baustelle'}) löschen?`)) return;
+      adminTagLoeschen(rid, settings.author || '');
+      atEntwurf.delete(rid);
+      atGeaendert.delete(rid);
+      toast('Tag gelöscht.');
+      runSync(false);
+      renderAdminTabelle(nurId && nurId !== rid ? nurId : null);
+      return;
+    }
     aendern(rid, (fa, r) => {
       if (aktion === 'weg') {
         fa.mitarbeiter = fa.mitarbeiter.filter((x) => personSchluessel(x) !== k);
@@ -5041,8 +5073,9 @@ async function renderAdminTabelle(nurId = null) {
     };
   });
   if ($('#at-prev')) {
-    $('#at-prev').onclick = () => { atMonat = shiftMonth(atMonat, -1); renderAdminTabelle(); };
-    $('#at-next').onclick = () => { atMonat = shiftMonth(atMonat, 1); renderAdminTabelle(); };
+    $('#at-prev').onclick = () => { atMonat = shiftMonth(atMonat, -1); atTag = ''; renderAdminTabelle(); };
+    $('#at-next').onclick = () => { atMonat = shiftMonth(atMonat, 1); atTag = ''; renderAdminTabelle(); };
+    if ($('#at-ganz')) $('#at-ganz').onclick = () => { atTag = ''; renderAdminTabelle(); };
     $('#at-bs').onchange = (e) => { atBs = e.target.value; renderAdminTabelle(); };
   }
 
@@ -5059,6 +5092,7 @@ async function renderAdminTabelle(nurId = null) {
     let n = 0;
     for (const id of atGeaendert) {
       const r = alleById.get(id);
+      if (r?.adminTag) { adminTagSetzen({ ...r, ...atEntwurf.get(id) }, settings.author || ''); n++; continue; }
       if (r && berichtKorrekturSetzen(r, atEntwurf.get(id), settings.author || '')) n++;
     }
     atEntwurf = new Map();
@@ -5066,7 +5100,9 @@ async function renderAdminTabelle(nurId = null) {
     zeichnen();
     toast(n ? 'Gespeichert. Die Mitarbeiter sehen weiter ihre eigene Fassung.' : 'Gespeichert.', 3500);
     runSync(false);
+    if (alle.some((r) => r.adminTag)) renderAdminTabelle(nurId);
   };
+  if ($('#at-neu-tag')) $('#at-neu-tag').onclick = () => atNeuerTag(sites, (id) => { atTag = ''; renderAdminTabelle(); toast('Tag angelegt. Jetzt mit „+ Person“ Leute eintragen und speichern.', 4000); });
 
   $('#at-xlsx').onclick = () => atExcelHerunterladen(berichte, nur ? `${nur.baustelle || 'Bericht'}_${nur.datum}` : `${atBs ? siteName(atBs) : 'alle-Baustellen'}_${atMonat}`);
   $('#at-xlsx-in').onchange = async (e) => {
@@ -5083,6 +5119,46 @@ async function renderAdminTabelle(nurId = null) {
     }
   };
   zeichnen();
+}
+
+// Neuer Tag nur beim Administrator: Datum und Baustelle wählen, Personen danach in der Tabelle
+function atNeuerTag(sites, fertig) {
+  const aktiv = sites.filter((x) => !x.archived).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de'));
+  const vorschlag = today().startsWith(atMonat) ? today() : `${atMonat}-01`;
+  const { sheet, close } = openSheet(`
+    <h2>Neuer Tag</h2>
+    <p class="hint" style="margin-top:0">Den Tag siehst nur du. Bei den Mitarbeitern ändert sich nichts, auch nicht ihre Stunden.</p>
+    <label class="field"><span>Datum</span><input type="date" id="nt-datum" value="${vorschlag}"></label>
+    <label class="field"><span>Baustelle</span><select id="nt-bs">
+      ${atBs && !atBs.startsWith('frei:') ? '' : '<option value="">Bitte wählen</option>'}
+      ${aktiv.map((x) => `<option value="${esc(x.id)}" ${x.id === atBs ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}
+      <option value="__frei">Andere (eintippen)</option>
+    </select></label>
+    <label class="field" id="nt-frei-feld" hidden><span>Name der Baustelle</span><input type="text" id="nt-frei"></label>
+    <div class="row sheet-actions">
+      <button type="button" class="btn ghost" id="nt-abbr">Abbrechen</button>
+      <button type="button" class="btn primary" id="nt-ok">Anlegen</button>
+    </div>`);
+  $('#nt-bs', sheet).onchange = (e) => { $('#nt-frei-feld', sheet).hidden = e.target.value !== '__frei'; };
+  $('#nt-abbr', sheet).onclick = close;
+  $('#nt-ok', sheet).onclick = () => {
+    const datum = $('#nt-datum', sheet).value;
+    const wahl = $('#nt-bs', sheet).value;
+    const site = aktiv.find((x) => x.id === wahl);
+    const frei = $('#nt-frei', sheet).value.trim();
+    if (!datum) { toast('Bitte ein Datum wählen.'); return; }
+    if (!site && !(wahl === '__frei' && frei)) { toast('Bitte eine Baustelle wählen.'); return; }
+    const r = {
+      ...newReport(), art: 'tagesbericht', datum, rapportAngefallen: false,
+      baustelleId: site ? site.id : null, baustelle: site ? site.name : frei, adresse: site?.adresse || '', auftrag: site?.auftrag || '',
+      erstelltVon: settings.author || 'Admin', dirty: false,
+    };
+    adminTagSetzen(r, settings.author || '');
+    close();
+    atMonat = datum.slice(0, 7);
+    runSync(false);
+    fertig(r.id);
+  };
 }
 
 // Rapport-Posten einer Person setzen (erster passender Posten); leer = Posten entfernen
@@ -5108,13 +5184,16 @@ function atStundenTabelle(berichte, { breit, leute }) {
   let summeR = 0;
   const koerper = berichte.map((r) => {
     const fa = atFassung(r);
-    const zeilen = sortCrew(zeilenVergleich(r, fa).map((z) => ({ ...z, kategorie: z.e.kategorie, funktion: z.e.funktion, personId: z.e.personId })));
+    // Admin-Tag: alles ist vom Admin, darum alle Zeilen grün
+    const basis = r.adminTag ? { ...r, mitarbeiter: [], rapportPosten: [] } : r;
+    const zeilen = sortCrew(zeilenVergleich(basis, fa).map((z) => ({ ...z, kategorie: z.e.kategorie, funktion: z.e.funktion, personId: z.e.personId })));
     const tb = istTb(r);
     const matGeaendert = fa.material !== (r.material || '');
     const wasGeaendert = fa.taetigkeiten !== (r.taetigkeiten || '');
     const kopf = `<tr class="at-grp"><td class="st">${esc(atDatum(r.datum))}</td>
-      <td colspan="${breit ? 7 : spalten - 1}"><b>${esc(r.baustelle || 'Ohne Baustelle')}</b> · ${esc(artLabel(r))}${r.erstelltVon ? ` · von ${esc(r.erstelltVon)}` : ''}
-        <button type="button" class="link-btn" data-aktion="oeffnen" data-r="${esc(r.id)}">öffnen</button></td>
+      <td colspan="${breit ? 7 : spalten - 1}"><b>${esc(r.baustelle || 'Ohne Baustelle')}</b> · ${r.adminTag ? '<span class="at-admintag">vom Admin angelegt</span>' : `${esc(artLabel(r))}${r.erstelltVon ? ` · von ${esc(r.erstelltVon)}` : ''}`}
+        ${r.adminTag ? `<button type="button" class="link-btn" data-aktion="tagweg" data-r="${esc(r.id)}">Tag löschen</button>`
+          : `<button type="button" class="link-btn" data-aktion="oeffnen" data-r="${esc(r.id)}">öffnen</button>`}</td>
       ${breit ? `<td class="${matGeaendert ? 'ed' : ''}"><textarea rows="2" data-r="${esc(r.id)}" data-f="material">${esc(fa.material)}</textarea>${matGeaendert ? atAlt(r.material || '') : ''}</td>
         <td class="${wasGeaendert ? 'ed' : ''}"><textarea rows="2" data-r="${esc(r.id)}" data-f="taetigkeiten">${esc(fa.taetigkeiten)}</textarea>${wasGeaendert ? atAlt(r.taetigkeiten || '') : ''}</td>` : ''}</tr>`;
     const rows = zeilen.map((z) => {
@@ -6184,6 +6263,7 @@ async function shareStundenPdf(name, ym, entries) {
 // ---------- Einstellungen ----------
 
 async function renderSettings() {
+  atTag = ''; atZurueck = '';
   appbar.innerHTML = '<h1>Einstellungen</h1>';
   const s = settings;
   view.innerHTML = `

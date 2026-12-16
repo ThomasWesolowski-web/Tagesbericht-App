@@ -2,7 +2,7 @@
 
 ## Überblick
 
-Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.89.0**.
+Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.90.0**.
 
 | Was | Wo |
 | --- | --- |
@@ -177,6 +177,10 @@ Der Admin wird mit einer PIN angemeldet (Einstellungen, „Als Administrator anm
 
 Die Korrektur liegt getrennt vom Bericht im Repo (korrekturen/korrekturen.json). Der Mitarbeiter sieht auf seinem Handy weiter, was er geschrieben hat, auch seine Stunden bleiben gleich; ändert er seinen Bericht später, bleibt die Korrektur erhalten. Bericht-PDF, Zusammenfassung, Materialliste und der zusammengefügte Tagesbericht des Admins zeigen die korrigierte Fassung, ohne Markierung.
 
+**Aus den Tagesberichten (seit 1.90.0):** Unter Stunden › Tagesberichte hat der Admin unter „Auswahl als PDF“ den Knopf „Als Admin bearbeiten“. Er öffnet die Tabelle mit der gewählten Baustelle und dem Monat (bei „Alle“ oder „Von – bis“ den Monat des neuesten Tages). Im einzelnen Tag öffnet derselbe Knopf nur diesen Tag; „Ganzen Monat zeigen“ hebt das auf. Der Zurück-Pfeil führt wieder zu den Tagesberichten.
+
+**Neuer Tag (seit 1.90.0):** Fehlt ein Tag, legt der Admin ihn in der Tabelle mit „Neuer Tag“ an (Datum und Baustelle wählen), trägt dann mit „+ Person“ die Leute und Zeiten ein und tippt auf Speichern. Der Tag ist grün als „vom Admin angelegt“ markiert und lässt sich mit „Tag löschen“ wieder entfernen. Er steht nur in der Admin-Datei im Repo: kein Mitarbeiter und kein Kolonnenführer bekommt ihn, und es entstehen keine Stunden daraus. Zusammenfassung und der zusammengefügte Tagesbericht des Admins zählen ihn mit.
+
 **Stunden für den Lohn (seit 1.89.0):** „Alle Mitarbeiter … als PDF“ im Reiter Stunden zeigt zuerst eine Tabelle mit allen Mitarbeitern und Tagen, so wie sie geschrieben haben. Dort lassen sich Art, Beginn, Ende und Pause für den Lohn ändern (gelb markiert); „PDF erstellen“ macht daraus das Monats-PDF ohne Markierung. Beim Mitarbeiter und in seinem eigenen Stundennachweis ändert sich nichts.
 
 ## Updates, Datenschutz und Grenzen
@@ -195,6 +199,7 @@ Die Korrektur liegt getrennt vom Bericht im Repo (korrekturen/korrekturen.json).
 
 | Datum | Version | Änderung |
 | --- | --- | --- |
+| 16.12.2026 | 1.90.0 | Admin-Tabelle: „Neuer Tag“ legt fehlende Tage an. Nur der Admin sieht sie; bei den Mitarbeitern ändert sich nichts, auch keine Stunden. Zusammenfassung und zusammengefügter Tagesbericht zählen sie mit. Knopf „Als Admin bearbeiten“ auch unter Stunden › Tagesberichte (Liste und einzelner Tag). |
 | 16.12.2026 | 1.89.0 | Admin: Berichte als Tabelle wie in Excel bearbeiten (Stunden, Personal, Rapportstunden, Material, Was gemacht), Excel herunterladen und einlesen. Der Mitarbeiter sieht weiter seine Fassung, PDFs des Admins zeigen die korrigierte ohne Markierung. Vor dem Monats-PDF aller Mitarbeiter lassen sich die geschriebenen Stunden für den Lohn nachbearbeiten. |
 | 10.12.2026 | 1.88.2 | Tagesbericht: Personal hinzufügen oder entfernen nur noch als Admin, auch in älteren Tagesberichten. Neue Tagesberichte starten mit dem angemeldeten Konto, 07:00–16:00 und 30 min Pause. Eigene Berichte kann jeder nachträglich ändern. |
 | 10.12.2026 | 1.88.1 | Zusammengefügter Tagesbericht: eine Person zählt nur einmal. Hat sie am Tag selbst geschrieben, gilt ihr eigener Bericht statt des Eintrags in einem älteren Bericht eines anderen. |
