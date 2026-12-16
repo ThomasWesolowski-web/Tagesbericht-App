@@ -2,7 +2,7 @@
 
 ## Überblick
 
-Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.88.2**.
+Die Tagesberichte-App ersetzt Zettel und Excel: Mitarbeiter schreiben Tagesberichte, Rapporte und Stunden direkt auf dem Handy, auch ohne Netz, und alles landet automatisch im privaten GitHub-Repo der Firma. Aktuelle Version: **1.89.0**.
 
 | Was | Wo |
 | --- | --- |
@@ -173,6 +173,12 @@ Der Admin wird mit einer PIN angemeldet (Einstellungen, „Als Administrator anm
 
 **Baustellen-Zeitplan:** Nur Admins sehen unter Baustellen den Zeitplan mit Plantafel und Auslastung (siehe oben). Er wird nur zwischen Admin-Handys abgeglichen; Mitarbeiter sehen ihn noch nicht.
 
+**Als Admin bearbeiten (seit 1.89.0):** Unter Einstellungen › Administrator öffnet „Berichte als Admin bearbeiten“ eine Tabelle wie in Excel mit allen Tagesberichten und Rapporten eines Monats (oben Monat und Baustelle wählen). Im Bericht selbst führt „Als Admin bearbeiten (Tabelle)“ direkt zu diesem einen Bericht. Am Handy gibt es zwei Reiter, „Stunden + Personal“ (je Person Beginn, Ende, Pause, Stunden, Rapportstunden, Rapport-Arbeit) und „Material + Texte“; am PC steht alles in einer Tabelle. Zelle antippen und überschreiben, „+ Person“ nimmt jemanden dazu, × nimmt jemanden heraus, ↺ setzt eine Zeile zurück auf das Geschriebene. Geänderte Zellen sind gelb, darunter steht durchgestrichen, was der Mitarbeiter geschrieben hat; Dazugenommene sind grün. Erst „Speichern“ übernimmt die Änderungen. „Excel herunterladen“ gibt die Tabelle als Excel-Datei aus; geändert und mit „Excel einlesen“ zurückgeholt, landen die Werte wieder in der Tabelle (die Spalte „Kennung“ nicht ändern).
+
+Die Korrektur liegt getrennt vom Bericht im Repo (korrekturen/korrekturen.json). Der Mitarbeiter sieht auf seinem Handy weiter, was er geschrieben hat, auch seine Stunden bleiben gleich; ändert er seinen Bericht später, bleibt die Korrektur erhalten. Bericht-PDF, Zusammenfassung, Materialliste und der zusammengefügte Tagesbericht des Admins zeigen die korrigierte Fassung, ohne Markierung.
+
+**Stunden für den Lohn (seit 1.89.0):** „Alle Mitarbeiter … als PDF“ im Reiter Stunden zeigt zuerst eine Tabelle mit allen Mitarbeitern und Tagen, so wie sie geschrieben haben. Dort lassen sich Art, Beginn, Ende und Pause für den Lohn ändern (gelb markiert); „PDF erstellen“ macht daraus das Monats-PDF ohne Markierung. Beim Mitarbeiter und in seinem eigenen Stundennachweis ändert sich nichts.
+
 ## Updates, Datenschutz und Grenzen
 
 **Updates kommen von selbst:** Beim Öffnen lädt die App eine neue Version im Hintergrund und lädt sich neu, sobald niemand gerade einen Bericht bearbeitet. Die Version steht unten in den Einstellungen. Dort öffnet „Handbuch zur App“ dieses Handbuch direkt in der App, auch ohne Netz (immer auf Deutsch). Daneben zeigt „Mindmap der App“ alle Funktionen als Bild: Ast antippen, dann klappen die Funktionen dahinter auf. Seit 1.81.1 hat die App ein neues Symbol (Blau-Grün mit Kamerablende, MT+-Blatt und Pfeil). Ein schon installiertes Symbol auf dem iPhone ändert sich bei einem Update nicht von selbst: vorher abgleichen, dann die App vom Home-Bildschirm entfernen und in Safari über „Teilen“ › „Zum Home-Bildschirm“ neu hinzufügen; danach den Abgleich einmal prüfen.
@@ -189,6 +195,7 @@ Der Admin wird mit einer PIN angemeldet (Einstellungen, „Als Administrator anm
 
 | Datum | Version | Änderung |
 | --- | --- | --- |
+| 16.12.2026 | 1.89.0 | Admin: Berichte als Tabelle wie in Excel bearbeiten (Stunden, Personal, Rapportstunden, Material, Was gemacht), Excel herunterladen und einlesen. Der Mitarbeiter sieht weiter seine Fassung, PDFs des Admins zeigen die korrigierte ohne Markierung. Vor dem Monats-PDF aller Mitarbeiter lassen sich die geschriebenen Stunden für den Lohn nachbearbeiten. |
 | 10.12.2026 | 1.88.2 | Tagesbericht: Personal hinzufügen oder entfernen nur noch als Admin, auch in älteren Tagesberichten. Neue Tagesberichte starten mit dem angemeldeten Konto, 07:00–16:00 und 30 min Pause. Eigene Berichte kann jeder nachträglich ändern. |
 | 10.12.2026 | 1.88.1 | Zusammengefügter Tagesbericht: eine Person zählt nur einmal. Hat sie am Tag selbst geschrieben, gilt ihr eigener Bericht statt des Eintrags in einem älteren Bericht eines anderen. |
 | 10.12.2026 | 1.88.0 | Stunden › Tagesberichte: Auswahl nach Baustelle (eine oder alle) und Zeitraum (Monat, von–bis, alle), Summe der Stunden und „Auswahl als PDF“. Mit gewählter Baustelle zeigt auch der Tag nur diese Baustelle. |

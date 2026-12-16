@@ -21,6 +21,13 @@ Der Administrator trägt dort auch Ereignisse für alle ein, z. B. die Weihnacht
 (`urlaub/<JJJJ>_ereignis_<id>.json`, zählen nicht als Urlaub), auch wiederkehrend
 (täglich Mo–Fr, wöchentlich, monatlich, jährlich).
 
+Seit 1.89.0 kann der Administrator Berichte unter Einstellungen › Administrator › „Berichte als Admin bearbeiten“
+(oder im Bericht über „Als Admin bearbeiten (Tabelle)“) wie in Excel korrigieren: Stunden, Personal, Rapportstunden,
+Material und „Was gemacht“. Die Korrektur liegt getrennt vom Bericht in `korrekturen/korrekturen.json` (`korrektur.js`),
+der Mitarbeiter sieht weiter seine Fassung; PDFs, Zusammenfassung, Materialliste und der zusammengefügte Tagesbericht
+des Administrators nehmen die korrigierte Fassung ohne Markierung. Vor dem Monats-PDF aller Mitarbeiter stehen die
+geschriebenen Stunden in einer Tabelle und lassen sich nur für den Lohn nachbearbeiten (ebenfalls in `korrekturen.json`).
+
 Baustellen und Personal werden mit `stammdaten/baustellen.json` und `stammdaten/personal.json`
 im selben Repo abgeglichen, damit alle Handys dieselben Listen haben (pro Eintrag gewinnt die neuere Änderung).
 

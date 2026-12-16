@@ -1145,3 +1145,53 @@ a.rcard { text-decoration: none; color: inherit; }
 .kol-filter .row { margin-top: 0; }
 .kol-summe .kv.total { border: 0; margin: 0; padding-top: 0; }
 .kol-nur-bs { margin: 0 2px 12px; }
+
+/* Admin-Bearbeitung als Tabelle und Lohn-Korrektur (ab 1.89.0) */
+body.at-pc .app { max-width: 1320px; }
+body.at-pc #appbar, body.at-pc .savebar-inner { max-width: 1290px; }
+.at-filter { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; margin-bottom: 10px; }
+.at-filter .month-nav { margin: 0 0 14px; }
+@media (max-width: 520px) { .at-filter { grid-template-columns: 1fr; } .at-filter .month-nav { margin-bottom: 0; } }
+.at-wrap { overflow: auto; max-height: calc(100vh - 290px); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); -webkit-overflow-scrolling: touch; }
+body.at-pc .at-wrap { max-height: calc(100vh - 260px); }
+table.at { border-collapse: separate; border-spacing: 0; font-size: .82rem; min-width: 100%; }
+table.at th, table.at td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 4px 6px; white-space: nowrap; text-align: left; vertical-align: top; background: var(--surface); color: var(--ink); }
+table.at th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); font-size: .7rem; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-2); padding: 7px 6px; }
+table.at td.st { text-overflow: clip; }
+table.at .st { position: sticky; left: 0; z-index: 1; box-shadow: 2px 0 0 var(--line); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+table.at th.st { z-index: 3; }
+body.at-pc table.at .st { max-width: 230px; }
+table.at td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.at input, table.at select, table.at textarea { font: inherit; font-size: .85rem; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px 5px; min-height: 0; margin: 0; width: auto; box-shadow: none; }
+table.at input:focus, table.at select:focus, table.at textarea:focus { border-color: var(--accent); background: var(--surface); outline: none; }
+table.at input[type="time"] { width: 6.2em; }
+table.at input.at-kurz { width: 4.2em; text-align: right; }
+table.at input[data-f="rapArbeit"] { width: 12em; }
+table.at textarea { width: 100%; min-width: 230px; resize: vertical; white-space: pre-wrap; display: block; }
+table.at.at-mat textarea { min-width: 200px; }
+table.at .at-alt { display: block; font-size: .68rem; font-weight: 600; color: var(--at-alt, #9a6b00); text-decoration: line-through; padding: 0 5px; white-space: pre-wrap; max-width: 320px; }
+table.at td.ed { background: var(--at-ed, #fff6c7); }
+table.at td.at-neu { background: var(--at-neu, #e9f6ee); }
+table.at tr.at-weg td { background: var(--surface-2); color: var(--ink-3); }
+table.at tr.at-grp td { background: var(--at-grp, #e6efe7); font-size: .78rem; white-space: normal; }
+table.at tr.at-grp td.st { white-space: nowrap; font-weight: 700; }
+table.at tr.at-grp .link-btn { margin-left: 6px; font-size: .78rem; }
+table.at tr.at-plus select { color: var(--accent); font-weight: 700; max-width: 118px; }
+table.at .at-name { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 4px 0; }
+body.at-pc table.at .at-name { max-width: 170px; }
+table.at .at-mini { border: 0; background: none; color: var(--ink-3); font-size: 1rem; line-height: 1; padding: 4px 3px; cursor: pointer; vertical-align: middle; }
+table.at .at-mini:hover { color: var(--danger); }
+table.at .at-leer { color: var(--ink-3); text-align: center; }
+table.at .at-bs { display: block; font-size: .72rem; color: var(--ink-3); white-space: normal; }
+table.at tfoot td { position: sticky; bottom: 0; background: var(--surface-2); font-weight: 800; z-index: 1; }
+table.at tfoot td.st { z-index: 3; }
+.at-legende { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: .76rem; color: var(--ink-2); margin: 10px 2px 0; }
+.at-legende i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; border: 1px solid var(--line); }
+.at-l-ed { background: var(--at-ed, #fff6c7); } .at-l-neu { background: var(--at-neu, #e9f6ee); } .at-l-weg { background: var(--surface-2); }
+.at-banner .btn, .at-banner .btn svg { color: var(--accent-ink); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="hell"]) { --at-ed: #3a3218; --at-neu: #1b3326; --at-grp: #1f2c23; --at-alt: #e0b65a; }
+}
+:root[data-theme="dunkel"] { --at-ed: #3a3218; --at-neu: #1b3326; --at-grp: #1f2c23; --at-alt: #e0b65a; }
+body.at-pc .savebar { max-width: 1300px; }
+table.at select[data-f="typ"] { width: 7.4em; }

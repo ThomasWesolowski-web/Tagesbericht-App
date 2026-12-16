@@ -9,7 +9,7 @@ import {
 import {
   buildPdf, pdfFileName, buildStundenPdf, stundenPdfName, buildStundenAllePdf, stundenAllePdfName, buildSammelPdf, sammelPdfName, buildMaterialPdf, materialPdfName,
 } from './pdf.js';
-import { materialListe, materialXlsx, mengeText } from './verbrauch.js';
+import { materialListe, materialXlsx, mengeText, xlsxTabelle } from './verbrauch.js';
 import {
   TYPEN, typLabel, hatZeiten, newStunde, stundenOf, personKey, kw, summe, sortStunden, monatLabel, shiftMonth, stundenAusTagesbericht, stundeGleich,
 } from './stunden.js';
@@ -24,6 +24,7 @@ import { openFotoAufmass, neuesFotoAufmass, alsPositionen, kurzfassung } from '.
 import { raumKurz } from './raumgeometrie.js';
 import { wetterHolen } from './wetter.js';
 import { zusammenfuegen, erwartetePersonen, tagStatus, gleicherName } from './kolonne.js';
+import { mitKorrektur, berichtKorrektur, berichtKorrekturSetzen, KORR_FELDER, zeilenVergleich, postenVon, personSchluessel, mitLohnKorrektur, lohnKorrektur, lohnKorrekturSetzen } from './korrektur.js';
 import { ablageMoeglich, ablageOrdner, ablageWaehlen, inAblageSpeichern, sichererName } from './ablage.js';
 import { istAbgerechnet, abgerechnetSetzen, abrechnungLokal } from './abrechnung.js';
 import { GEGEN, ANLAESSE, ANREDE, bedenkenFehlt, fristVorschlag, textDazu, textWeg } from './bedenken.js';
@@ -37,7 +38,7 @@ import {
   planPersonen, planRechnen, abschnittKonflikte, konfliktText, zeitplanLokal, alleAuftraege, auftragSpeichern, auftragLoeschen, STUNDEN_TAG, GRUND_WOCHEN,
 } from './zeitplan.js';
 
-const APP_VERSION = '1.88.2';
+const APP_VERSION = '1.89.0';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -197,7 +198,7 @@ async function route() {
   closeMenu();
   $$('.sheet-backdrop, .pdf-view').forEach((el) => el.remove());
   document.body.classList.remove('no-scroll');
-  document.body.classList.remove('editing');
+  document.body.classList.remove('editing', 'at-pc');
   const hash = location.hash || '#/';
   if (hash !== '#/einstellungen') syncEntsperrt = false;
   $$('.tabbar a[data-tab]').forEach((a) => a.classList.toggle('active',
@@ -258,6 +259,10 @@ function seiteZeigen(hash) {
   const kol = /^#\/kolonne\/(\d{4}-\d{2}-\d{2})$/.exec(hash);
   if (kol) return renderKolonnenTag(kol[1]);
   if (hash === '#/personal') return renderPeople();
+  const at = /^#\/admin-tabelle(?:\/(.+))?$/.exec(hash);
+  if (at) return renderAdminTabelle(at[1] ? decodeURIComponent(at[1]) : null);
+  const lohn = /^#\/lohn\/(\d{4}-\d{2})$/.exec(hash);
+  if (lohn) return renderLohn(lohn[1]);
   if (hash === '#/einstellungen') return renderSettings();
   if (hash === '#/handbuch') return renderHandbuch();
   if (hash === '#/mindmap') return renderMindmap();
@@ -626,6 +631,13 @@ async function renderEditor(id) {
       <button class="btn primary" id="save-btn">Speichern</button>
     </div></div>`;
 
+  if (isAdmin() && !isDraft && (report.art === 'rapport' || istTb(report))) {
+    const k = berichtKorrektur(report.id);
+    $('#form', view).insertAdjacentHTML('afterbegin', `<div class="banner at-banner">${ICON.info}<div>
+      ${k ? '<b>Admin-Korrektur vorhanden.</b> PDF und Zusammenfassung zeigen deine korrigierte Fassung. Unten siehst du, was geschrieben wurde.'
+        : `Korrekturen, die ${report.fremd ? esc(report.erstelltVon || 'der Mitarbeiter') : 'der Mitarbeiter'} nicht sehen soll, machst du in der Tabelle. Was du hier unten änderst, ändert den Bericht selbst.`}
+      <a class="btn primary block" href="#/admin-tabelle/${encodeURIComponent(report.id)}" style="margin-top:8px">${ICON.doc} Als Admin bearbeiten (Tabelle)</a></div></div>`);
+  }
   if (report.fremd && !isAdmin() && !isDraft) {
     $('.savebar', view).hidden = true;
     $('#delete-btn', view)?.remove();
@@ -1961,6 +1973,8 @@ async function dateiAnsicht(file) {
 
 // Bericht als PDF mit eingebauten Fotos teilen (Mail, WhatsApp …).
 async function shareReport(report) {
+  // Der Administrator gibt seine korrigierte Fassung weiter (ohne Markierung), alle anderen ihren Bericht.
+  report = fuerAdmin(report);
   toast('PDF wird erstellt …', 6000);
   let file;
   let extras = [];
@@ -3834,7 +3848,7 @@ function monatsGrenzen(delta) {
 const siteKey = (r) => r.baustelleId || (r.baustelle ? `frei:${r.baustelle.trim().toLowerCase()}` : '');
 
 async function openZusammenfassung(preset = {}) {
-  const reports = (await db.allReports()).filter((r) => r.art !== 'aufmass' && r.art !== 'bedenken');
+  const reports = (await db.allReports()).filter((r) => r.art !== 'aufmass' && r.art !== 'bedenken').map(fuerAdmin);
   if (!reports.length) { toast('Es gibt noch keine Berichte.'); return; }
   const sites = await db.allSites();
   const f = { baustelleId: preset.baustelleId || '', art: preset.art || '', abr: '', von: '', bis: '', gesamt: true };
@@ -3948,7 +3962,7 @@ async function openZusammenfassung(preset = {}) {
 // (verbrauch.js liest das Freitextfeld „Material und Geräte“), als PDF und Excel.
 
 async function openMaterialliste(preset = {}) {
-  const reports = (await db.allReports()).filter((r) => r.art === 'rapport');
+  const reports = (await db.allReports()).filter((r) => r.art === 'rapport').map(fuerAdmin);
   if (!reports.length) { toast('Es gibt noch keine Rapporte.'); return; }
   const sites = await db.allSites();
   const f = { baustelleId: preset.baustelleId || '', von: preset.von || '', bis: preset.bis || '', gesamt: !preset.von };
@@ -4351,6 +4365,7 @@ async function kolonnenBerichte(datum, leute) {
   const buero = leute.filter((p) => kategorieOf(p) === BUERO).map((p) => p.name);
   return (await db.allReports())
     .filter((r) => istTb(r) && r.datum === datum && !buero.some((n) => gleicherName(n, autorVon(r))))
+    .map(fuerAdmin)
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 }
 
@@ -4386,7 +4401,7 @@ async function renderKolonne() {
   if (!kolonnenSicht) { location.replace('#/stunden'); return; }
   const leute = await db.allPeople();
   const buero = leute.filter((p) => kategorieOf(p) === BUERO).map((p) => p.name);
-  const alleTb = (await db.allReports()).filter((r) => istTb(r) && r.datum && !buero.some((n) => gleicherName(n, autorVon(r))));
+  const alleTb = (await db.allReports()).filter((r) => istTb(r) && r.datum && !buero.some((n) => gleicherName(n, autorVon(r)))).map(fuerAdmin);
   const sites = await db.allSites();
   const siteName = (id) => sites.find((x) => x.id === id)?.name || alleTb.find((r) => siteKey(r) === id)?.baustelle || 'Ohne Baustelle';
   const siteIds = [...new Set(alleTb.map(siteKey).filter(Boolean))].sort((a, b) => siteName(a).localeCompare(siteName(b), 'de'));
@@ -4780,13 +4795,13 @@ async function renderStunden() {
   const pdfBtn = $('#stunden-pdf');
   if (pdfBtn) pdfBtn.onclick = () => shareStundenPdf(person.name, stundenMonat, list);
   const alleBtn = $('#stunden-alle-pdf');
-  if (alleBtn) alleBtn.onclick = () => stundenAlleTeilen(stundenMonat);
+  if (alleBtn) alleBtn.onclick = () => { lohnDaten = null; location.hash = `#/lohn/${stundenMonat}`; };
 }
 
 // Monats-PDF für den Administrator: Stunden aller Mitarbeiter (aus dem Repo und von diesem Gerät),
 // ohne die Stunden der Administratoren.
-async function stundenAlleTeilen(ym) {
-  toast('Stunden aller Mitarbeiter werden geladen …', 15000);
+// Ab 1.89.0 erst als Tabelle (Lohn-Korrektur, renderLohn), dann das PDF.
+async function stundenAlleLaden(ym) {
   const online = isConfigured(settings) && navigator.onLine;
   let remote = [];
   let geraete = [];
@@ -4794,7 +4809,7 @@ async function stundenAlleTeilen(ym) {
     if (online) [remote, geraete] = await Promise.all([loadStundenMonatAlle(settings, ym), ladeGeraete(settings).catch(() => [])]);
   } catch (err) {
     toast(`Stunden laden: ${err.message}`, 4000);
-    return;
+    return null;
   }
   const personen = new Map(remote.map((p) => [p.key, { name: p.name, eintraege: new Map(p.eintraege.map((e) => [e.id, e])) }]));
   // Einträge auf diesem Gerät (auch noch nicht hochgeladene) gehen vor, wenn sie neuer sind
@@ -4823,17 +4838,577 @@ async function stundenAlleTeilen(ym) {
     .map(([, p]) => ({ name: p.name, kategorie: kategorie(p.name), eintraege: [...p.eintraege.values()].filter((e) => !geloescht.has(e.id)) }))
     .filter((p) => p.eintraege.length)
     .sort((a, b) => ordnung(a.kategorie) - ordnung(b.kategorie) || a.name.localeCompare(b.name, 'de'));
-  if (!liste.length) { toast(`Für ${monatLabel(ym)} hat noch kein Mitarbeiter Stunden eingetragen.`, 3500); return; }
-  let file;
-  try {
-    file = new File([await buildStundenAllePdf(ym, liste)], stundenAllePdfName(ym), { type: 'application/pdf' });
-  } catch (err) {
-    toast(`PDF konnte nicht erstellt werden: ${err.message}`, 4000);
+  return { liste, online };
+}
+
+// ---------- Admin-Bearbeitung als Tabelle (nur Administrator, ab 1.89.0) ----------
+// Stunden, Personal, Rapportstunden, Material und „Was gemacht“ mehrerer Berichte in einer Tabelle
+// wie in Excel korrigieren. Die Korrektur liegt getrennt vom Bericht (korrektur.js); der Mitarbeiter
+// sieht weiter, was er geschrieben hat. PDFs, Zusammenfassung und Materialliste des Administrators
+// nehmen die korrigierte Fassung, ohne Markierung.
+
+// Bericht so, wie der Administrator ihn weitergibt
+const fuerAdmin = (r) => (isAdmin() ? mitKorrektur(r) : r);
+
+let atMonat = today().slice(0, 7);
+let atBs = '';
+let atTab = 'stunden';
+let atEntwurf = new Map(); // berichtId -> Fassung in Arbeit (noch nicht gespeichert)
+let atGeaendert = new Set();
+
+const atBerichtArt = (r) => r.art === 'rapport' || istTb(r);
+const atBreit = () => window.innerWidth >= 900;
+const atKopie = (x) => JSON.parse(JSON.stringify(x ?? null));
+
+// Fassung in Arbeit: gespeicherte Korrektur oder, ohne Korrektur, das Original
+function atFassung(r) {
+  if (!atEntwurf.has(r.id)) {
+    const m = mitKorrektur(r);
+    atEntwurf.set(r.id, {
+      mitarbeiter: atKopie(m.mitarbeiter || []),
+      rapportPosten: atKopie(m.rapportPosten || []),
+      rapportAngefallen: m.rapportAngefallen ?? null,
+      material: m.material || '',
+      taetigkeiten: m.taetigkeiten || '',
+    });
+  }
+  return atEntwurf.get(r.id);
+}
+
+const atDatum = (iso) => `${weekday(iso).slice(0, 2)} ${formatDate(iso).slice(0, 6)}`;
+const atStd = (e) => { const h = entryHours(e); return h == null ? '' : formatHours(h).replace(' h', ''); };
+const atAlt = (v) => `<small class="at-alt">${esc(v === '' || v == null ? 'leer' : String(v))}</small>`;
+
+async function renderAdminTabelle(nurId = null) {
+  appbar.innerHTML = `<button class="icon-btn" id="back" aria-label="Zurück">${ICON.back}</button>
+    <h1 class="small"><span>Admin-Bearbeitung</span><span class="sub" id="at-sub"></span></h1>`;
+  $('#back').onclick = () => { location.hash = nurId ? `#/bericht/${encodeURIComponent(nurId)}` : '#/einstellungen'; };
+  if (!isAdmin()) {
+    view.innerHTML = '<div class="empty"><h2>Nur für den Administrator</h2><p>Melde dich unter Einstellungen als Administrator an.</p></div>';
     return;
   }
-  hideToast();
-  if (!online) toast('Ohne Netz: nur die Stunden, die auf diesem Handy liegen.', 3500);
-  await sharePdfFile(file, `Stunden aller Mitarbeiter ${monatLabel(ym)}`, []);
+  // Nicht geänderte Berichte immer frisch vom Gerät lesen (der Mitarbeiter kann sie inzwischen geändert haben)
+  for (const id of [...atEntwurf.keys()]) if (!atGeaendert.has(id)) atEntwurf.delete(id);
+  if (nurId) atTab = 'stunden';
+  const alle = (await db.allReports()).filter((r) => atBerichtArt(r) && r.datum);
+  const sites = await db.allSites();
+  const leute = (await db.allPeople()).filter((p) => !p.archived);
+  const siteName = (id) => sites.find((x) => x.id === id)?.name || alle.find((r) => siteKey(r) === id)?.baustelle || 'Ohne Baustelle';
+  const nur = nurId ? alle.find((r) => r.id === nurId) : null;
+  if (nurId && !nur) {
+    view.innerHTML = '<div class="empty"><h2>Bericht nicht gefunden</h2><p>Dieser Bericht liegt nicht auf diesem Gerät.</p></div>';
+    return;
+  }
+  const imMonat = alle.filter((r) => r.datum.startsWith(atMonat));
+  const siteIds = [...new Set(imMonat.map(siteKey).filter(Boolean))].sort((a, b) => siteName(a).localeCompare(siteName(b), 'de'));
+  if (atBs && !siteIds.includes(atBs)) atBs = '';
+  const berichte = (nur ? [nur] : imMonat.filter((r) => !atBs || siteKey(r) === atBs))
+    .sort((a, b) => a.datum.localeCompare(b.datum) || (a.baustelle || '').localeCompare(b.baustelle || '', 'de') || (a.createdAt || 0) - (b.createdAt || 0));
+  const breit = atBreit();
+  document.body.classList.toggle('at-pc', breit);
+
+  view.innerHTML = `
+    ${nur ? `<div class="banner">${ICON.info}<div>${esc(artLabel(nur))} vom ${formatDate(nur.datum)}, ${esc(nur.baustelle || 'ohne Baustelle')}, von ${esc(nur.erstelltVon || settings.author || '')}.</div></div>` : `
+    <div class="at-filter">
+      <div class="month-nav"><button class="icon-btn" id="at-prev" aria-label="Vorheriger Monat">${ICON.back}</button>
+        <b>${monatLabel(atMonat)}</b>
+        <button class="icon-btn" id="at-next" aria-label="Nächster Monat"><span class="flip">${ICON.back}</span></button></div>
+      <label class="field"><span>Baustelle</span><select id="at-bs">
+        <option value="">Alle Baustellen</option>
+        ${siteIds.map((id) => `<option value="${esc(id)}" ${id === atBs ? 'selected' : ''}>${esc(siteName(id))}</option>`).join('')}
+      </select></label>
+    </div>`}
+    ${breit ? '' : `<div class="seg" id="at-tabs" role="radiogroup" style="margin-bottom:10px">
+      <button type="button" role="radio" data-tab="stunden" aria-checked="${atTab === 'stunden'}">Stunden + Personal</button>
+      <button type="button" role="radio" data-tab="material" aria-checked="${atTab === 'material'}">Material + Texte</button></div>`}
+    <div id="at-tabelle"></div>
+    <div class="at-legende"><span><i class="at-l-ed"></i>vom Admin geändert (darunter: wie geschrieben)</span><span><i class="at-l-neu"></i>vom Admin dazugenommen</span><span><i class="at-l-weg"></i>vom Admin herausgenommen</span></div>
+    <p class="hint">Der Mitarbeiter sieht weiter, was er geschrieben hat. Deine Fassung gilt für Bericht-PDF, Zusammenfassung, Materialliste und den zusammengefügten Tagesbericht, dort ohne Markierung.</p>
+    <div class="row" style="margin:6px 0 10px">
+      <button type="button" class="btn ghost" id="at-xlsx">${ICON.save} Excel herunterladen</button>
+      <label class="btn ghost">${ICON.doc} Excel einlesen<input class="file-input" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" id="at-xlsx-in"></label>
+    </div>
+    <div class="savebar"><div class="savebar-inner">
+      <button class="btn ghost" id="at-cancel">Verwerfen</button>
+      <button class="btn primary" id="at-save">Speichern</button>
+    </div></div>`;
+  document.body.classList.add('editing');
+
+  const sub = () => {
+    const n = berichte.length;
+    const g = [...atGeaendert].length;
+    $('#at-sub').textContent = `${n} ${n === 1 ? 'Bericht' : 'Berichte'}${g ? ` · ${g} noch nicht gespeichert` : ''}`;
+  };
+
+  const zeichnen = () => {
+    const el = $('#at-tabelle');
+    const wrap = $('.at-wrap', el);
+    const sl = wrap?.scrollLeft || 0;
+    const st = wrap?.scrollTop || 0;
+    if (!berichte.length) {
+      el.innerHTML = `<p class="hint" style="text-align:center;margin:28px 0">Keine Tagesberichte oder Rapporte ${atBs ? 'für diese Baustelle ' : ''}in ${monatLabel(atMonat)}.</p>`;
+    } else if (!breit && atTab === 'material') {
+      el.innerHTML = atMaterialTabelle(berichte);
+    } else {
+      el.innerHTML = atStundenTabelle(berichte, { breit, leute });
+    }
+    const w2 = $('.at-wrap', el);
+    if (w2) { w2.scrollLeft = sl; w2.scrollTop = st; }
+    sub();
+  };
+
+  // Änderung übernehmen, dann neu zeichnen und den Fokus dahin zurück, wo er war
+  const aendern = (rid, fn) => {
+    const r = berichte.find((x) => x.id === rid);
+    if (!r) return;
+    fn(atFassung(r), r);
+    atGeaendert.add(rid);
+    setTimeout(() => {
+      const a = document.activeElement;
+      const ziel = a?.dataset?.f ? { r: a.dataset.r, k: a.dataset.k || '', f: a.dataset.f } : null;
+      zeichnen();
+      if (ziel) {
+        const n = $$(`#at-tabelle [data-f="${ziel.f}"][data-r="${ziel.r}"]`).find((x) => (x.dataset.k || '') === ziel.k);
+        n?.focus({ preventScroll: true });
+      }
+    }, 0);
+  };
+
+  const tabelle = $('#at-tabelle');
+  tabelle.addEventListener('change', (ev) => {
+    const t = ev.target;
+    const { r: rid, k, f } = t.dataset;
+    if (!rid || !f) return;
+    const wert = t.value;
+    if (f === 'neu') {
+      const p = leute.find((x) => x.id === wert);
+      if (!p) return;
+      aendern(rid, (fa) => {
+        const erste = fa.mitarbeiter[0];
+        fa.mitarbeiter.push({
+          personId: p.id, name: p.name, kategorie: kategorieOf(p),
+          beginn: erste ? erste.beginn : '07:00', ende: erste ? erste.ende : '16:00', pause: erste ? erste.pause : 30,
+        });
+      });
+      return;
+    }
+    aendern(rid, (fa, r) => {
+      if (f === 'material' || f === 'taetigkeiten') { fa[f] = wert; return; }
+      const e = fa.mitarbeiter.find((x) => personSchluessel(x) === k);
+      if (!e) return;
+      if (f === 'beginn' || f === 'ende') e[f] = wert;
+      else if (f === 'pause') e.pause = wert === '' ? '' : Number(wert.replace(',', '.')) || 0;
+      else if (f === 'rapStunden' || f === 'rapArbeit') atPostenSetzen(fa, r, e, f === 'rapStunden' ? { stunden: wert.replace(',', '.') } : { arbeit: wert });
+    });
+  });
+  tabelle.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-aktion]');
+    if (!b) return;
+    const { r: rid, k, aktion } = b.dataset;
+    if (aktion === 'oeffnen') { location.hash = `#/bericht/${encodeURIComponent(rid)}`; return; }
+    aendern(rid, (fa, r) => {
+      if (aktion === 'weg') {
+        fa.mitarbeiter = fa.mitarbeiter.filter((x) => personSchluessel(x) !== k);
+        fa.rapportPosten = fa.rapportPosten.filter((p) => personSchluessel(p) !== k);
+        atRapportAngefallen(fa, r);
+      } else if (aktion === 'zurueck') {
+        const alt = (r.mitarbeiter || []).find((x) => personSchluessel(x) === k);
+        if (alt && !fa.mitarbeiter.some((x) => personSchluessel(x) === k)) {
+          fa.mitarbeiter.push(atKopie(alt));
+          sortCrew(fa.mitarbeiter);
+          const pa = postenVon(r, alt);
+          if (pa) fa.rapportPosten.push(atKopie(pa));
+          atRapportAngefallen(fa, r);
+        }
+      } else if (aktion === 'original') {
+        // Ganze Zeile wieder wie geschrieben
+        const alt = (r.mitarbeiter || []).find((x) => personSchluessel(x) === k);
+        const i = fa.mitarbeiter.findIndex((x) => personSchluessel(x) === k);
+        if (alt && i >= 0) fa.mitarbeiter[i] = atKopie(alt);
+        fa.rapportPosten = fa.rapportPosten.filter((p) => personSchluessel(p) !== k);
+        const pa = alt && postenVon(r, alt);
+        if (pa) fa.rapportPosten.push(atKopie(pa));
+        atRapportAngefallen(fa, r);
+      }
+    });
+  });
+
+  $$('#at-tabs [data-tab]').forEach((b) => {
+    b.onclick = () => {
+      atTab = b.dataset.tab;
+      $$('#at-tabs [data-tab]').forEach((x) => x.setAttribute('aria-checked', x === b));
+      zeichnen();
+    };
+  });
+  if ($('#at-prev')) {
+    $('#at-prev').onclick = () => { atMonat = shiftMonth(atMonat, -1); renderAdminTabelle(); };
+    $('#at-next').onclick = () => { atMonat = shiftMonth(atMonat, 1); renderAdminTabelle(); };
+    $('#at-bs').onchange = (e) => { atBs = e.target.value; renderAdminTabelle(); };
+  }
+
+  $('#at-cancel').onclick = () => {
+    if (atGeaendert.size && !confirm('Deine Änderungen verwerfen?')) return;
+    atEntwurf = new Map();
+    atGeaendert = new Set();
+    zeichnen();
+    toast('Verworfen.');
+  };
+  $('#at-save').onclick = async () => {
+    if (!atGeaendert.size) { toast('Nichts geändert.'); return; }
+    const alleById = new Map(alle.map((r) => [r.id, r]));
+    let n = 0;
+    for (const id of atGeaendert) {
+      const r = alleById.get(id);
+      if (r && berichtKorrekturSetzen(r, atEntwurf.get(id), settings.author || '')) n++;
+    }
+    atEntwurf = new Map();
+    atGeaendert = new Set();
+    zeichnen();
+    toast(n ? 'Gespeichert. Die Mitarbeiter sehen weiter ihre eigene Fassung.' : 'Gespeichert.', 3500);
+    runSync(false);
+  };
+
+  $('#at-xlsx').onclick = () => atExcelHerunterladen(berichte, nur ? `${nur.baustelle || 'Bericht'}_${nur.datum}` : `${atBs ? siteName(atBs) : 'alle-Baustellen'}_${atMonat}`);
+  $('#at-xlsx-in').onchange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const n = await atExcelEinlesen(file, berichte, leute);
+      for (const id of n.ids) atGeaendert.add(id);
+      zeichnen();
+      toast(n.zellen ? `${n.zellen} Werte aus der Excel-Datei übernommen. Prüfen und dann Speichern.` : 'In der Excel-Datei wurde nichts geändert.', 4500);
+    } catch (err) {
+      toast(`Excel-Datei konnte nicht gelesen werden: ${err.message}`, 4500);
+    }
+  };
+  zeichnen();
+}
+
+// Rapport-Posten einer Person setzen (erster passender Posten); leer = Posten entfernen
+function atPostenSetzen(fa, r, e, teil) {
+  const k = personSchluessel(e);
+  let p = fa.rapportPosten.find((x) => personSchluessel(x) === k);
+  if (!p) {
+    p = { personId: e.personId || null, name: e.name, kategorie: kategorieOf(e), stunden: '', arbeit: '' };
+    fa.rapportPosten.push(p);
+  }
+  Object.assign(p, teil);
+  if (!String(p.stunden ?? '').trim() && !String(p.arbeit ?? '').trim()) fa.rapportPosten = fa.rapportPosten.filter((x) => x !== p);
+  atRapportAngefallen(fa, r);
+}
+function atRapportAngefallen(fa, r) {
+  if (r.art === 'rapport') return;
+  fa.rapportAngefallen = fa.rapportPosten.length ? true : (r.rapportAngefallen === true ? false : r.rapportAngefallen ?? null);
+}
+
+function atStundenTabelle(berichte, { breit, leute }) {
+  const spalten = breit ? 10 : 7;
+  let summeH = 0;
+  let summeR = 0;
+  const koerper = berichte.map((r) => {
+    const fa = atFassung(r);
+    const zeilen = sortCrew(zeilenVergleich(r, fa).map((z) => ({ ...z, kategorie: z.e.kategorie, funktion: z.e.funktion, personId: z.e.personId })));
+    const tb = istTb(r);
+    const matGeaendert = fa.material !== (r.material || '');
+    const wasGeaendert = fa.taetigkeiten !== (r.taetigkeiten || '');
+    const kopf = `<tr class="at-grp"><td class="st">${esc(atDatum(r.datum))}</td>
+      <td colspan="${breit ? 7 : spalten - 1}"><b>${esc(r.baustelle || 'Ohne Baustelle')}</b> · ${esc(artLabel(r))}${r.erstelltVon ? ` · von ${esc(r.erstelltVon)}` : ''}
+        <button type="button" class="link-btn" data-aktion="oeffnen" data-r="${esc(r.id)}">öffnen</button></td>
+      ${breit ? `<td class="${matGeaendert ? 'ed' : ''}"><textarea rows="2" data-r="${esc(r.id)}" data-f="material">${esc(fa.material)}</textarea>${matGeaendert ? atAlt(r.material || '') : ''}</td>
+        <td class="${wasGeaendert ? 'ed' : ''}"><textarea rows="2" data-r="${esc(r.id)}" data-f="taetigkeiten">${esc(fa.taetigkeiten)}</textarea>${wasGeaendert ? atAlt(r.taetigkeiten || '') : ''}</td>` : ''}</tr>`;
+    const rows = zeilen.map((z) => {
+      const e = z.e;
+      const k = esc(personSchluessel(e));
+      const id = esc(r.id);
+      const p = postenVon(fa, e);
+      const pa = z.alt ? postenVon(r, z.alt) : null;
+      if (z.status === 'entfernt') {
+        return `<tr class="at-weg"><td class="st"><s>${esc(e.name)}</s></td>${breit ? `<td><s>${esc(kategorieOf(e))}</s></td>` : ''}
+          <td class="num"><s>${esc(e.beginn || '')}</s></td><td class="num"><s>${esc(e.ende || '')}</s></td><td class="num"><s>${esc(String(e.pause ?? ''))}</s></td>
+          <td class="num"><s>${atStd(e)}</s></td><td colspan="2"><button type="button" class="link-btn" data-aktion="zurueck" data-r="${id}" data-k="${k}">zurückholen</button></td>${breit ? '<td></td><td></td>' : ''}</tr>`;
+      }
+      const h = entryHours(e) || 0;
+      summeH += h;
+      summeR += Number(String(p?.stunden ?? '').replace(',', '.')) || 0;
+      const neu = z.status === 'neu' ? ' at-neu' : '';
+      const zelle = (f, inhalt, alt, cls = '') => `<td class="${cls}${z.felder.has(f) ? ' ed' : ''}${neu}">${inhalt}${z.felder.has(f) ? atAlt(alt) : ''}</td>`;
+      const ein = (f, wert, typ = 'text', extra = '') => `<input type="${typ}" data-r="${id}" data-k="${k}" data-f="${f}" value="${esc(String(wert ?? ''))}" ${extra}>`;
+      return `<tr>
+        <td class="st${neu}"><span class="at-name">${esc(e.name)}</span>
+          ${z.status === 'geaendert' ? `<button type="button" class="at-mini" data-aktion="original" data-r="${id}" data-k="${k}" title="Wie geschrieben">↺</button>` : ''}
+          <button type="button" class="at-mini" data-aktion="weg" data-r="${id}" data-k="${k}" aria-label="Herausnehmen" title="Herausnehmen">×</button></td>
+        ${breit ? `<td class="${neu}">${esc(kategorieOf(e))}</td>` : ''}
+        ${zelle('beginn', ein('beginn', e.beginn, 'time', 'step="300"'), z.alt?.beginn, 'num')}
+        ${zelle('ende', ein('ende', e.ende, 'time', 'step="300"'), z.alt?.ende, 'num')}
+        ${zelle('pause', ein('pause', e.pause, 'number', 'inputmode="numeric" min="0" step="5" class="at-kurz"'), z.alt?.pause, 'num')}
+        ${zelle('stunden', `<b>${atStd(e)}</b>`, z.alt ? atStd(z.alt) : '', 'num')}
+        ${tb ? zelle('rapStunden', ein('rapStunden', p?.stunden, 'text', 'inputmode="decimal" class="at-kurz"'), pa?.stunden ?? '', 'num')
+          : `<td class="num at-leer${neu}">–</td>`}
+        ${tb ? zelle('rapArbeit', ein('rapArbeit', p?.arbeit), pa?.arbeit ?? '') : `<td class="at-leer${neu}">–</td>`}
+        ${breit ? `<td class="${neu}"></td><td class="${neu}"></td>` : ''}</tr>`;
+    }).join('');
+    const drin = new Set(fa.mitarbeiter.map((e) => e.personId).filter(Boolean));
+    const frei = leute.filter((p) => !drin.has(p.id) && kategorieOf(p) !== 'Büro').sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    const plus = `<tr class="at-plus"><td class="st"><select data-r="${esc(r.id)}" data-f="neu" aria-label="Person dazunehmen">
+        <option value="">+ Person</option>${frei.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></td>
+      <td colspan="${spalten - 1}"></td></tr>`;
+    return `<tbody data-bericht="${esc(r.id)}">${kopf}${rows}${plus}</tbody>`;
+  }).join('');
+  return `<div class="at-wrap"><table class="at">
+    <thead><tr><th class="st">Person</th>${breit ? '<th>Kategorie</th>' : ''}<th>Beginn</th><th>Ende</th><th>Pause</th><th>Std.</th><th>Rapport</th><th>Rapport-Arbeit</th>${breit ? '<th>Material und Geräte</th><th>Was gemacht</th>' : ''}</tr></thead>
+    ${koerper}
+    <tfoot><tr class="at-sum"><td class="st">Summe</td>${breit ? '<td></td>' : ''}<td></td><td></td><td></td><td class="num">${formatHours(summeH).replace(' h', '')}</td><td class="num">${summeR ? String(Math.round(summeR * 100) / 100).replace('.', ',') : ''}</td><td></td>${breit ? '<td></td><td></td>' : ''}</tr></tfoot>
+  </table></div>`;
+}
+
+function atMaterialTabelle(berichte) {
+  const rows = berichte.map((r) => {
+    const fa = atFassung(r);
+    const id = esc(r.id);
+    const mg = fa.material !== (r.material || '');
+    const wg = fa.taetigkeiten !== (r.taetigkeiten || '');
+    return `<tr><td class="st">${esc(atDatum(r.datum))}<small class="at-bs">${esc(r.baustelle || 'Ohne Baustelle')}</small></td>
+      <td class="${mg ? 'ed' : ''}"><textarea rows="3" data-r="${id}" data-f="material">${esc(fa.material)}</textarea>${mg ? atAlt(r.material || '') : ''}</td>
+      <td class="${wg ? 'ed' : ''}"><textarea rows="3" data-r="${id}" data-f="taetigkeiten">${esc(fa.taetigkeiten)}</textarea>${wg ? atAlt(r.taetigkeiten || '') : ''}</td></tr>`;
+  }).join('');
+  return `<div class="at-wrap"><table class="at at-mat"><thead><tr><th class="st">Tag / Baustelle</th><th>Material und Geräte</th><th>Was gemacht</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+// ---------- Excel: Admin-Fassung herunterladen und wieder einlesen ----------
+// Spalte „Kennung“ verbindet jede Zeile mit Bericht und Person; sie darf in Excel nicht geändert werden.
+
+const AT_KOPF_STUNDEN = ['Datum', 'Baustelle', 'Art', 'Person', 'Kategorie', 'Beginn', 'Ende', 'Pause (Min.)', 'Stunden', 'Rapport (Std.)', 'Rapport-Arbeit', 'Kennung'];
+const AT_KOPF_MATERIAL = ['Datum', 'Baustelle', 'Art', 'Verfasser', 'Material und Geräte', 'Was gemacht', 'Kennung'];
+
+function atExcelHerunterladen(berichte, name) {
+  if (!berichte.length) { toast('Keine Berichte in dieser Auswahl.'); return; }
+  const F = { fett: true };
+  const stunden = [[F, ...AT_KOPF_STUNDEN]];
+  const material = [[F, ...AT_KOPF_MATERIAL]];
+  for (const r of berichte) {
+    const fa = atFassung(r);
+    for (const e of sortCrew([...fa.mitarbeiter])) {
+      const p = postenVon(fa, e);
+      const h = entryHours(e);
+      stunden.push([formatDate(r.datum), r.baustelle || '', artLabel(r), e.name || '', kategorieOf(e), e.beginn || '', e.ende || '',
+        e.pause === '' || e.pause == null ? '' : Number(e.pause) || 0, h == null ? '' : Math.round(h * 100) / 100,
+        istTb(r) && p?.stunden !== '' && p?.stunden != null ? Number(String(p.stunden).replace(',', '.')) || p.stunden : '', istTb(r) ? p?.arbeit || '' : '',
+        `${r.id}|${personSchluessel(e)}`]);
+    }
+    material.push([formatDate(r.datum), r.baustelle || '', artLabel(r), r.erstelltVon || '', fa.material || '', fa.taetigkeiten || '', r.id]);
+  }
+  const daten = xlsxTabelle([
+    ['Stunden und Personal', [12, 28, 13, 24, 13, 8, 8, 11, 9, 12, 28, 44], stunden],
+    ['Material und Texte', [12, 28, 13, 22, 50, 50, 38], material],
+  ]);
+  const datei = `Admin-Bearbeitung_${slug(name)}.xlsx`;
+  const blob = new Blob([daten], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  if (kannSpeichernUnter) dateiSpeichern(blob, datei);
+  else dateiWeitergeben({ blob, name: datei, type: blob.type });
+}
+
+// Uhrzeit aus Excel: Text „7:00“ oder Bruchteil eines Tages (0,2916…)
+function atZeitLesen(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  const m = /^(\d{1,2})[:.](\d{2})/.exec(s);
+  if (m) return `${m[1].padStart(2, '0')}:${m[2]}`;
+  const x = Number(s.replace(',', '.'));
+  if (Number.isFinite(x) && x >= 0 && x < 1) {
+    const min = Math.round((x * 24 * 60) / 5) * 5;
+    return `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+  }
+  return s;
+}
+
+async function atExcelEinlesen(file, berichte, leute) {
+  const blaetter = await tabelleLesen({ name: file.name, type: file.type, blob: file });
+  const byId = new Map(berichte.map((r) => [r.id, r]));
+  const ids = new Set();
+  let zellen = 0;
+  const spalte = (kopf, name) => kopf.findIndex((x) => String(x || '').trim().toLowerCase() === name.toLowerCase());
+  for (const b of blaetter) {
+    const kopfIdx = b.zeilen.findIndex((z) => z.some((x) => String(x || '').trim() === 'Kennung'));
+    if (kopfIdx < 0) continue;
+    const kopf = b.zeilen[kopfIdx];
+    const iK = spalte(kopf, 'Kennung');
+    const istStunden = spalte(kopf, 'Beginn') >= 0;
+    for (const z of b.zeilen.slice(kopfIdx + 1)) {
+      const kennung = String(z[iK] || '').trim();
+      if (!kennung) continue;
+      const [rid, ...rest] = kennung.split('|');
+      const r = byId.get(rid);
+      if (!r) continue;
+      const fa = atFassung(r);
+      const wert = (name) => { const i = spalte(kopf, name); return i < 0 ? undefined : z[i] ?? ''; };
+      if (!istStunden) {
+        for (const [f, name] of [['material', 'Material und Geräte'], ['taetigkeiten', 'Was gemacht']]) {
+          const v = wert(name);
+          if (v !== undefined && String(v) !== (fa[f] || '')) { fa[f] = String(v); zellen++; ids.add(rid); }
+        }
+        continue;
+      }
+      const k = rest.join('|');
+      let e = fa.mitarbeiter.find((x) => personSchluessel(x) === k);
+      if (!e) {
+        // Zeile für eine Person, die in der App herausgenommen oder neu ist
+        const alt = (r.mitarbeiter || []).find((x) => personSchluessel(x) === k);
+        const p = alt || leute.find((x) => personSchluessel({ personId: x.id }) === k);
+        if (!p) continue;
+        e = alt ? atKopie(alt) : { personId: p.id, name: p.name, kategorie: kategorieOf(p), beginn: '', ende: '', pause: '' };
+        fa.mitarbeiter.push(e);
+        zellen++;
+        ids.add(rid);
+      }
+      for (const f of ['beginn', 'ende']) {
+        const v = wert(f === 'beginn' ? 'Beginn' : 'Ende');
+        if (v === undefined) continue;
+        const t = atZeitLesen(v);
+        if (t !== (e[f] || '')) { e[f] = t; zellen++; ids.add(rid); }
+      }
+      const pz = wert('Pause (Min.)');
+      if (pz !== undefined) {
+        const n = String(pz).trim() === '' ? '' : Number(String(pz).replace(',', '.')) || 0;
+        if (String(n) !== String(e.pause ?? '')) { e.pause = n; zellen++; ids.add(rid); }
+      }
+      if (istTb(r)) {
+        const p = postenVon(fa, e);
+        const rs = wert('Rapport (Std.)');
+        const ra = wert('Rapport-Arbeit');
+        const neuS = rs === undefined ? p?.stunden ?? '' : String(rs).trim().replace('.', ',');
+        const neuA = ra === undefined ? p?.arbeit ?? '' : String(ra).trim();
+        if (String(neuS) !== String(p?.stunden ?? '').replace('.', ',') || neuA !== (p?.arbeit ?? '')) {
+          atPostenSetzen(fa, r, e, { stunden: neuS, arbeit: neuA });
+          zellen++;
+          ids.add(rid);
+        }
+      }
+    }
+  }
+  return { ids, zellen };
+}
+
+// ---------- Lohn-Korrektur vor dem Monats-PDF aller Mitarbeiter (nur Administrator) ----------
+// Im Monats-PDF stehen die Stunden, die die Mitarbeiter geschrieben haben. Der Administrator kann sie
+// hier für den Lohn nachbearbeiten; beim Mitarbeiter und in seinem eigenen Stundennachweis ändert
+// sich nichts.
+
+let lohnEntwurf = new Map(); // stundenId -> { beginn, ende, pause, typ }
+let lohnDaten = null; // { ym, liste, online }
+
+async function renderLohn(ym) {
+  appbar.innerHTML = `<button class="icon-btn" id="back" aria-label="Zurück">${ICON.back}</button>
+    <h1 class="small"><span>Stunden für den Lohn</span><span class="sub">${esc(monatLabel(ym))} · alle Mitarbeiter</span></h1>`;
+  $('#back').onclick = () => { location.hash = '#/stunden'; };
+  if (!isAdmin()) { location.replace('#/stunden'); return; }
+  if (!lohnDaten || lohnDaten.ym !== ym) {
+    view.innerHTML = '<p class="hint" style="text-align:center;margin-top:40px">Stunden aller Mitarbeiter werden geladen …</p>';
+    const d = await stundenAlleLaden(ym);
+    if (!d) { view.innerHTML = '<div class="empty"><h2>Stunden konnten nicht geladen werden</h2><p>Bitte später noch einmal versuchen.</p></div>'; return; }
+    lohnDaten = { ym, ...d };
+    lohnEntwurf = new Map();
+  }
+  const { liste, online } = lohnDaten;
+  if (!liste.length) {
+    view.innerHTML = `<div class="empty"><h2>Keine Stunden</h2><p>Für ${esc(monatLabel(ym))} hat noch kein Mitarbeiter Stunden eingetragen.</p></div>`;
+    return;
+  }
+  const breit = atBreit();
+  document.body.classList.toggle('at-pc', breit);
+  document.body.classList.add('editing');
+  const fassung = (e) => ({ ...mitLohnKorrektur(e), ...(lohnEntwurf.get(e.id) || {}) });
+
+  view.innerHTML = `
+    ${online ? '' : `<div class="banner">${ICON.info}<div>Ohne Netz: nur die Stunden, die auf diesem Gerät liegen.</div></div>`}
+    <p class="hint" style="margin-top:0">Hier stehen die Stunden, wie die Mitarbeiter sie geschrieben haben. Was du änderst, gilt nur für das Monats-PDF. Beim Mitarbeiter bleibt alles, wie es ist.</p>
+    <div id="lohn-tabelle"></div>
+    <div class="at-legende"><span><i class="at-l-ed"></i>für den Lohn geändert (darunter: wie geschrieben)</span></div>
+    <div class="savebar"><div class="savebar-inner">
+      <button class="btn ghost" id="lohn-save">Speichern</button>
+      <button class="btn primary" id="lohn-pdf">${ICON.share} PDF erstellen</button>
+    </div></div>`;
+
+  const zeichnen = () => {
+    const el = $('#lohn-tabelle');
+    const wrap = $('.at-wrap', el);
+    const sl = wrap?.scrollLeft || 0;
+    const koerper = liste.map((p) => {
+      const eintraege = sortStunden([...p.eintraege]);
+      let summeH = 0;
+      const rows = eintraege.map((e) => {
+        const f = fassung(e);
+        const zeit = hatZeiten(f.typ);
+        const h = zeit ? entryHours(f) || 0 : 0;
+        summeH += h;
+        const geaendert = (x) => String(f[x] ?? '') !== String(e[x] ?? '');
+        const id = esc(e.id);
+        const zelle = (x, inhalt, alt, cls = '') => `<td class="${cls}${geaendert(x) ? ' ed' : ''}">${inhalt}${geaendert(x) ? atAlt(alt) : ''}</td>`;
+        const ein = (x, typ, extra = '') => `<input type="${typ}" data-id="${id}" data-f="${x}" value="${esc(String(f[x] ?? ''))}" ${extra}>`;
+        const hAlt = hatZeiten(e.typ) ? formatHours(entryHours(e) || 0).replace(' h', '') : '';
+        const stdGeaendert = (zeit ? formatHours(h) : '') !== (hatZeiten(e.typ) ? formatHours(entryHours(e) || 0) : '');
+        return `<tr><td class="st">${esc(atDatum(e.datum))}${e.baustelle ? `<small class="at-bs">${esc(e.baustelle)}</small>` : ''}</td>
+          ${zelle('typ', `<select data-id="${id}" data-f="typ">${TYPEN.map((t) => `<option value="${t.id}" ${t.id === f.typ ? 'selected' : ''}>${t.label}</option>`).join('')}</select>`, typLabel(e.typ))}
+          ${zeit ? zelle('beginn', ein('beginn', 'time', 'step="300"'), e.beginn, 'num') : '<td class="at-leer">–</td>'}
+          ${zeit ? zelle('ende', ein('ende', 'time', 'step="300"'), e.ende, 'num') : '<td class="at-leer">–</td>'}
+          ${zeit ? zelle('pause', ein('pause', 'number', 'inputmode="numeric" min="0" step="5" class="at-kurz"'), e.pause, 'num') : '<td class="at-leer">–</td>'}
+          <td class="num${stdGeaendert ? ' ed' : ''}"><b>${zeit ? formatHours(h).replace(' h', '') : ''}</b>${stdGeaendert ? atAlt(hAlt) : ''}</td></tr>`;
+      }).join('');
+      return `<tbody><tr class="at-grp"><td class="st"><b>${esc(p.name)}</b></td><td colspan="4">${esc(p.kategorie || '')}</td><td class="num"><b>${formatHours(summeH).replace(' h', '')}</b></td></tr>${rows}</tbody>`;
+    }).join('');
+    el.innerHTML = `<div class="at-wrap"><table class="at"><thead><tr><th class="st">Datum / Baustelle</th><th>Art</th><th>Beginn</th><th>Ende</th><th>Pause</th><th>Std.</th></tr></thead>${koerper}</table></div>`;
+    const w2 = $('.at-wrap', el);
+    if (w2) w2.scrollLeft = sl;
+  };
+
+  const tab = $('#lohn-tabelle');
+  tab.addEventListener('change', (ev) => {
+    const t = ev.target;
+    const { id, f } = t.dataset;
+    if (!id || !f) return;
+    const e = liste.flatMap((p) => p.eintraege).find((x) => x.id === id);
+    if (!e) return;
+    const neu = { ...(lohnEntwurf.get(id) || {}) };
+    const basis = fassung(e);
+    for (const x of ['beginn', 'ende', 'pause', 'typ']) if (!(x in neu)) neu[x] = basis[x] ?? '';
+    neu[f] = f === 'pause' ? (t.value === '' ? '' : Number(t.value) || 0) : t.value;
+    lohnEntwurf.set(id, neu);
+    setTimeout(() => {
+      const a = document.activeElement;
+      const ziel = a?.dataset?.f ? { id: a.dataset.id, f: a.dataset.f } : null;
+      zeichnen();
+      if (ziel) $(`#lohn-tabelle [data-id="${CSS.escape(ziel.id)}"][data-f="${ziel.f}"]`)?.focus({ preventScroll: true });
+    }, 0);
+  });
+
+  const speichern = () => {
+    if (!lohnEntwurf.size) return false;
+    const alle = new Map(liste.flatMap((p) => p.eintraege).map((e) => [e.id, e]));
+    const fassungen = [...lohnEntwurf].map(([id, neu]) => ({ original: alle.get(id), neu })).filter((x) => x.original);
+    const g = lohnKorrekturSetzen(fassungen, settings.author || '');
+    lohnEntwurf = new Map();
+    if (g) runSync(false);
+    return g;
+  };
+  $('#lohn-save').onclick = () => {
+    const g = speichern();
+    zeichnen();
+    toast(g ? 'Gespeichert. Beim Mitarbeiter ändert sich nichts.' : 'Nichts geändert.', 3000);
+  };
+  $('#lohn-pdf').onclick = async () => {
+    speichern();
+    zeichnen();
+    const korrigiert = liste.map((p) => ({ ...p, eintraege: p.eintraege.map((e) => mitLohnKorrektur(e)) }));
+    let file;
+    try {
+      file = new File([await buildStundenAllePdf(ym, korrigiert)], stundenAllePdfName(ym), { type: 'application/pdf' });
+    } catch (err) {
+      toast(`PDF konnte nicht erstellt werden: ${err.message}`, 4000);
+      return;
+    }
+    await sharePdfFile(file, `Stunden aller Mitarbeiter ${monatLabel(ym)}`, []);
+  };
+  zeichnen();
 }
 
 // ---------- Urlaub ----------
@@ -5668,6 +6243,8 @@ async function renderSettings() {
         : isAdmin()
         ? '<div class="row"><button class="btn ghost" id="admin-pin">PIN ändern</button><button class="btn ghost" id="admin-out">Abmelden</button></div>'
         : '<button class="btn ghost block" id="admin-in">Als Administrator anmelden</button>'}
+      ${isAdmin() ? `<a class="btn primary block" href="#/admin-tabelle" id="admin-tabelle-btn" style="margin-top:12px">${ICON.doc} Berichte als Admin bearbeiten</a>
+        <p class="hint">Stunden, Personal und Material aller Berichte in einer Tabelle wie in Excel. Die Mitarbeiter sehen weiter, was sie selbst geschrieben haben.</p>` : ''}
       ${isAdmin() && isConfigured(s) ? `<button class="btn ghost block" id="geraete-btn" style="margin-top:10px">${ICON.people} Wer hat die App eingerichtet?</button>` : ''}
     </section>
 
@@ -5982,7 +6559,7 @@ async function runSync(manual) {
   let result;
   try {
     urlaubVorher = offeneIds();
-    result = await syncAll(settings, null, { alle: isAdmin() || await istKolonnenfuehrer() });
+    result = await syncAll(settings, null, { alle: isAdmin() || await istKolonnenfuehrer(), admin: isAdmin() });
   } finally {
     syncing = false;
   }
