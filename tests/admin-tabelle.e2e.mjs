@@ -194,6 +194,23 @@ const tagText = await A.p.textContent('#view');
 assert.ok(tagText.includes('Jonas Probe'), 'dazugenommene Person im zusammengefügten Tagesbericht');
 assert.ok(tagText.includes('15:30'), 'korrigierte Zeit im zusammengefügten Tagesbericht');
 
+// 5b. Aus dem Tag und aus der Liste „Als Admin bearbeiten“
+await A.p.click('#kol-admin');
+await A.p.waitForSelector('#at-ganz');
+assert.ok(A.p.url().endsWith('#/admin-tabelle'));
+assert.ok((await A.p.textContent('#at-sub')).startsWith('1 Bericht'), 'nur der eine Tag');
+await bild(A.p, '8-tag-als-admin');
+await A.p.click('#back');
+await A.p.waitForSelector('#kol-admin');
+assert.ok(A.p.url().endsWith('#/kolonne/2026-12-07'), 'Zurück führt zum Tag');
+await A.p.goto(`${URL0}#/tagesberichte`);
+await A.p.waitForSelector('#kf-admin');
+await A.p.click('#kf-admin');
+await A.p.waitForSelector('#at-tabelle table');
+assert.equal(await A.p.$('#at-ganz'), null, 'ganzer Monat');
+await A.p.click('#back');
+await A.p.waitForSelector('#kf-admin');
+
 // 6. Bericht öffnen: Hinweis und Knopf „Als Admin bearbeiten (Tabelle)“
 await A.p.goto(`${URL0}#/bericht/${rid}`);
 await A.p.waitForSelector('.at-banner');
